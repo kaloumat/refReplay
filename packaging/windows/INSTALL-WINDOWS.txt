@@ -1,7 +1,7 @@
-TATAMI REPLAY 0.10.0 - WINDOWS X64
+TATAMI REPLAY 0.10.1 - WINDOWS X64
 
 Extract the download ZIP, then run:
-TatamiReplay-0.10.0-Windows-x64-Setup.exe
+TatamiReplay-0.10.1-Windows-x64-Setup.exe
 
 Python and all required dependencies are included. Installation is offline,
 for the current user, with Start menu and optional desktop shortcuts.
