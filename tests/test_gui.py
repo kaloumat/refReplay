@@ -314,3 +314,55 @@ def test_fullscreen_zoom_pan_and_reset(window):
     w.clip_name.setFocus()
     QTest.keyClicks(w.clip_name, "Zoom")
     assert w.clip_name.text() == "Zoom" and not errors
+
+
+def test_fullscreen_buttons_and_hide_restore_shared_panel(window):
+    from PySide6.QtCore import Qt
+
+    qt, w, errors = window
+    connect_record(qt, w)
+    panel = w.replay_controls
+    normal = w.centralWidget()
+    index = normal.layout().indexOf(panel)
+    w.toggle_picture_fullscreen()
+    wait_for(lambda: w.isFullScreen() and panel.isVisible(), qt)
+    assert w.timeline.isVisible() and w.exit_button.isVisible()
+    assert w.angle_buttons[0].isChecked()
+    w.play_button.click()
+    assert not w.transport.live and not w.transport.playing
+    w.timeline.setValue(3)
+    w.review_buttons[4].click()
+    assert w.transport.index == 4
+    w.speed.setCurrentIndex(w.speed.findData(.5))
+    assert w.transport.speed == .5
+    position = w.transport.position
+    w.angle_buttons[1].click()
+    assert w.store is w.stores[1] and w.transport.position == position
+    w.zoom_button.click()
+    assert w.review_view.zoom == 2
+
+    w.hide_controls_button.click()
+    qt.processEvents()
+    assert not panel.isVisible() and w.review_view.size() == w.centralWidget().size()
+    assert w.review_view.zoom == 2 and w.transport.position == position
+    QTest.keyClick(w.review_view, Qt.Key.Key_H)
+    assert panel.isVisible()
+    QTest.mouseClick(w.review_view, Qt.MouseButton.RightButton)
+    assert not panel.isVisible()
+    QTest.mouseClick(w.review_view, Qt.MouseButton.RightButton)
+    assert w.live_button.isVisible()
+    w.live_button.click()
+    assert w.transport.live and w.recording
+    w.exit_button.click()
+    wait_for(lambda: not w.isFullScreen(), qt)
+    assert panel.isVisible() and not w.fullscreen_actions.isVisible()
+    assert normal.layout().indexOf(panel) == index and w.speed.currentData() == .5
+
+    # Esc must restore the normal controls even if the user hid the panel.
+    w.toggle_picture_fullscreen()
+    wait_for(w.isFullScreen, qt)
+    QTest.keyClick(w.review_view, Qt.Key.Key_H)
+    assert not panel.isVisible()
+    QTest.keyClick(w.review_view, Qt.Key.Key_Escape)
+    wait_for(lambda: not w.isFullScreen(), qt)
+    assert panel.isVisible() and w.sync_label.isVisible() and not errors

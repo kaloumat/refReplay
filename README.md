@@ -104,10 +104,14 @@ following with a delay pauses at the review point. Press Play to watch the tail.
 ## Fullscreen replay picture
 
 Choose **Fullscreen [F11]** above the main replay picture, press **F11**, or
-**double-click the replay picture**. The video fills the screen with its original
-aspect ratio; unused space is black. Camera monitors and other controls are hidden.
-Press **Esc**, **F11**, or double-click again to return to the controls. Your prior
-normal or maximized window state is restored.
+**double-click the replay picture**. The picture keeps its aspect ratio with
+black bars where needed. A panel below it provides the timeline, playback
+controls, speed, live follow, delay (when configured), angle selection and zoom.
+
+Choose **Hide [H]** for the full picture. Press **H** or **right-click the
+picture** to show or hide the panel without interrupting replay. Choose
+**Exit [Esc]**, press **Esc** or **F11**, or double-click again to return to
+the prior normal or maximized window.
 
 Press **Z** in fullscreen to cycle through **2×**, **4×** and **1×**. Drag
 the magnified picture with the left mouse button to pan. Zoom follows the same
@@ -216,6 +220,7 @@ disk bandwidth; test your target setup before an event.
 | I / O | Set clip In / Out at the current session time |
 | C | Create centered clip with the selected total Length |
 | F11 / double-click replay picture | Enter or leave fullscreen replay |
+| H / right-click picture | Hide or show fullscreen controls |
 | Z | Cycle fullscreen zoom (2×, 4×, 1×), drag to pan |
 | Esc | Leave fullscreen and return to the controls |
 

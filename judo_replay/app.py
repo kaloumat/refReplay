@@ -27,6 +27,8 @@ QLabel#video { background: #080d12; border: 1px solid #293b49; border-radius: 6p
 QFrame#panel { background: #17232e; border: 1px solid #293b49; border-radius: 8px; }
 QPushButton, QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox { background: #243645; border: 1px solid #3b5265; border-radius: 5px; padding: 7px 9px; }
 QPushButton:hover { background: #314b60; }
+QPushButton:checked { background: #166951; border-color: #48cda5; color: white; }
+QWidget#fullscreenPicture QPushButton { padding: 7px 6px; }
 QPushButton:disabled { color: #60717e; background: #19242e; border-color: #293b49; }
 QPushButton#record { background: #b73f4d; border-color: #dc6876; font-weight: 700; }
 QPushButton#live { background: #166951; border-color: #328c70; font-weight: 700; }
@@ -61,6 +63,7 @@ def load_bundle(directory):
 
 class VideoView(QLabel):
     doubleClicked = Signal()
+    rightClicked = Signal()
 
     def __init__(self, text):
         super().__init__(text)
@@ -113,7 +116,10 @@ class VideoView(QLabel):
         self._scale()
 
     def mousePressEvent(self, event):
-        if self.zoom > 1 and event.button() == Qt.MouseButton.LeftButton:
+        if event.button() == Qt.MouseButton.RightButton:
+            self.rightClicked.emit()
+            event.accept()
+        elif self.zoom > 1 and event.button() == Qt.MouseButton.LeftButton:
             self._drag = event.position()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
@@ -268,6 +274,7 @@ class MainWindow(QMainWindow):
         self.review_view = VideoView("Connect a camera and start recording\nor open a saved session")
         self.review_view.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.review_view.doubleClicked.connect(self.toggle_picture_fullscreen)
+        self.review_view.rightClicked.connect(self.toggle_controls)
         self.review_view.setToolTip("Double-click or press F11 for fullscreen replay. Esc returns to the controls.")
         p.addWidget(self.review_view,1)
         self.review_layout = p
@@ -296,22 +303,31 @@ class MainWindow(QMainWindow):
         split.addWidget(side)
         split.setSizes([1040,340])
         layout.addWidget(split,1)
+        # Move this entire panel with the picture so both modes share one
+        # timeline, playback speed, set of signals and enabled states.
+        self.replay_controls = QWidget()
+        layout.addWidget(self.replay_controls)
+        controls = QVBoxLayout(self.replay_controls)
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.setSpacing(8)
         self.timeline = QSlider(Qt.Orientation.Horizontal)
         self.timeline.setRange(0,0)
         self.timeline.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.timeline.sliderPressed.connect(self.pause)
         self.timeline.valueChanged.connect(self.seek)
-        layout.addWidget(self.timeline)
+        controls.addWidget(self.timeline)
         row = QHBoxLayout()
         self.time_label = QLabel("00:00:00.000 / 00:00:00.000")
         self.delay_label = QLabel("No recording loaded")
         row.addWidget(self.time_label)
         row.addStretch()
         row.addWidget(self.delay_label)
-        layout.addLayout(row)
+        self.fullscreen_actions = self.build_fullscreen_actions()
+        row.addWidget(self.fullscreen_actions)
+        controls.addLayout(row)
         self.sync_label = QLabel("Angle timing will appear here")
         self.sync_label.setObjectName("muted")
-        layout.addWidget(self.sync_label)
+        controls.addWidget(self.sync_label)
         row = QHBoxLayout()
         self.review_buttons = []
         for text,fn in [("|◀ First",lambda:self.seek(0)),("−5 s",lambda:self.jump(-5)),
@@ -334,7 +350,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.delay_button)
         self.live_button = self.button("● LIVE",self.go_live,"live")
         row.addWidget(self.live_button)
-        layout.addLayout(row)
+        controls.addLayout(row)
 
         clips_panel = QFrame()
         clips_panel.setObjectName("panel")
@@ -409,6 +425,27 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Choose one or two camera inputs, or try the demo angles.")
         self.update_enabled()
 
+    def build_fullscreen_actions(self):
+        actions = QWidget()
+        row = QHBoxLayout(actions)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        self.angle_buttons = []
+        for i in range(2):
+            angle = self.button(f"Angle {i+1}", lambda checked=False, i=i: self.select_angle(i))
+            angle.setCheckable(True)
+            angle.setAutoExclusive(True)
+            self.angle_buttons.append(angle)
+            row.addWidget(angle)
+        self.zoom_button = self.button("Zoom 1× [Z]", self.cycle_zoom)
+        self.hide_controls_button = self.button("Hide [H]", self.toggle_controls)
+        self.hide_controls_button.setToolTip("Show or hide controls with H or a right-click on the picture")
+        self.exit_button = self.button("Exit [Esc]", self.exit_picture_fullscreen)
+        for button in (self.zoom_button, self.hide_controls_button, self.exit_button):
+            row.addWidget(button)
+        actions.hide()
+        return actions
+
     def show_format(self):
         fmt = self.preferences.recording_format
         label = f"WebP · Q{fmt.quality} · {self.preferences.delay} s delay" if fmt.max_edge else "JPEG · Original"
@@ -465,6 +502,7 @@ class MainWindow(QMainWindow):
         self._review_index = self.review_layout.indexOf(self.review_view)
         self._normal_page = self.takeCentralWidget()
         self._normal_page.hide()
+        self._controls_index = self._normal_page.layout().indexOf(self.replay_controls)
         page = QWidget()
         page.setObjectName("fullscreenPicture")
         page.setStyleSheet("QWidget#fullscreenPicture { background: black; }")
@@ -472,13 +510,19 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0,0,0,0)
         layout.setSpacing(0)
         self.review_view.setStyleSheet("QLabel#video { background: black; border: none; border-radius: 0px; }")
-        layout.addWidget(self.review_view)
+        layout.addWidget(self.review_view, 1)
+        layout.addWidget(self.replay_controls)
+        self.replay_controls.setContentsMargins(12, 4, 12, 10)
+        self.sync_label.hide()
+        self.fullscreen_actions.show()
         self._fullscreen_page = page
+        self.update_enabled()
         self._review_tooltip = self.review_view.toolTip()
         self.review_view.setToolTip("")
-        zoom_key = QShortcut(QKeySequence("Z"), page)
-        zoom_key.setAutoRepeat(False)
-        zoom_key.activated.connect(self.cycle_zoom)
+        for key, action in [("Z", self.cycle_zoom), ("H", self.toggle_controls)]:
+            shortcut = QShortcut(QKeySequence(key), page)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(action)
         self.picture_hint = QLabel(page)
         self.picture_hint.setStyleSheet("background: #17232e; color: #e4edf5; border-radius: 6px; padding: 8px 12px;")
         self.picture_hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -502,12 +546,24 @@ class MainWindow(QMainWindow):
         self.picture_hint.raise_()
         self.hint_timer.start(1600)
 
+    def toggle_controls(self):
+        if self._fullscreen_page is None:
+            return
+        if self.replay_controls.isVisible():
+            self.replay_controls.hide()
+            self.show_picture_hint("Controls hidden  ·  Press H or right-click to show")
+        else:
+            self.picture_hint.hide()
+            self.replay_controls.show()
+        self.review_view.setFocus()
+
     def cycle_zoom(self):
         if self._fullscreen_page is None or self.review_view._original is None:
             return
         zoom = self.review_view.zoom
         self.review_view.set_zoom(1 if zoom == 4 else zoom * 2)
         zoom = self.review_view.zoom
+        self.zoom_button.setText(f"Zoom {zoom}× [Z]")
         self.show_picture_hint(f"{zoom}×  ·  Drag to pan" if zoom > 1 else "1×  ·  Full picture")
 
     def exit_picture_fullscreen(self):
@@ -516,6 +572,12 @@ class MainWindow(QMainWindow):
         page = self.takeCentralWidget()
         page.layout().removeWidget(self.review_view)
         self.review_view.set_zoom(1)
+        self.zoom_button.setText("Zoom 1× [Z]")
+        self.fullscreen_actions.hide()
+        self.sync_label.show()
+        self.replay_controls.setContentsMargins(0, 0, 0, 0)
+        self._normal_page.layout().insertWidget(self._controls_index, self.replay_controls)
+        self.replay_controls.show()
         self.review_view.setToolTip(self._review_tooltip)
         self.review_view.setStyleSheet(self._review_style)
         self.review_layout.insertWidget(self._review_index,self.review_view,1)
@@ -574,6 +636,11 @@ class MainWindow(QMainWindow):
         self.delay_button.setEnabled(any_frames)
         self.angles.setEnabled(len(self.stores)>1 and not busy)
         self.fullscreen_button.setEnabled(not busy)
+        if self._fullscreen_page is not None:
+            self.zoom_button.setEnabled(self.review_view._original is not None)
+            for i, button in enumerate(self.angle_buttons):
+                button.setEnabled(i < len(self.stores) and not busy)
+                button.setChecked(i == self.angles.currentIndex())
         for b in (self.in_button,self.out_button,self.center_button):
             b.setEnabled(has_frames and self.book is not None)
         self.create_button.setEnabled(has_frames and self.mark_in is not None and self.mark_out is not None and self.mark_out>self.mark_in)
@@ -1010,7 +1077,12 @@ class MainWindow(QMainWindow):
         bounds = self.transport.bounds()
         end = bounds[1] if bounds else 0.
         self.time_label.setText(f"{clock(self.transport.position)} / {clock(end)}")
-        self.delay_label.setText(f"{max(0,end-self.transport.position):.2f} s behind session live")
+        behind = max(0, end - self.transport.position)
+        if self._fullscreen_page is not None:
+            offset = "LIVE" if self.transport.live and not self.transport.live_delay else f"−{behind:.2f} s"
+            self.delay_label.setText(f'<b style="color:#ff7c8b">● REC</b>  ·  {offset}' if self.recording else "REVIEW")
+        else:
+            self.delay_label.setText(f"{behind:.2f} s behind session live")
         state = ("LIVE / RECORDING" if self.recording else "REVIEW / LAST FRAME") if self.transport.live else ("REVIEW / PLAYING" if self.transport.playing else "REVIEW / PAUSED")
         if self.transport.live and self.transport.live_delay:
             state = f"DELAY {self.transport.live_delay} s / RECORDING"
