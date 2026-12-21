@@ -366,3 +366,13 @@ def test_fullscreen_buttons_and_hide_restore_shared_panel(window):
     QTest.keyClick(w.review_view, Qt.Key.Key_Escape)
     wait_for(lambda: not w.isFullScreen(), qt)
     assert panel.isVisible() and w.sync_label.isVisible() and not errors
+
+
+def test_application_icon_has_small_and_large_sizes(window):
+    qt, w, _ = window
+    sizes = {size.width() for size in qt.windowIcon().availableSizes()}
+    assert {16, 32, 48, 256} <= sizes
+    for side in sizes:
+        image = w.windowIcon().pixmap(side, side).toImage()
+        assert not image.isNull() and image.hasAlphaChannel()
+        assert image.pixelColor(side // 2, side // 2).alpha() == 255

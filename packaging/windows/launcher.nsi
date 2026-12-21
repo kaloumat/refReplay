@@ -3,6 +3,7 @@ Unicode true
 !include "LogicLib.nsh"
 Name "Tatami Replay"
 OutFile "${OUTPUT}"
+Icon "${ICON_FILE}"
 RequestExecutionLevel user
 SilentInstall silent
 AutoCloseWindow true

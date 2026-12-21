@@ -18,5 +18,8 @@ judo-replay = "judo_replay.app:main"
 [tool.setuptools.packages.find]
 include = ["judo_replay*"]
 
+[tool.setuptools.package-data]
+judo_replay = ["tatami-replay.ico"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

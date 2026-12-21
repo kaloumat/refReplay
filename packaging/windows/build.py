@@ -108,9 +108,10 @@ def main():
   temp=work/'compiler-temp';temp.mkdir(exist_ok=True)
   env['LD_PRELOAD']=str(args.compiler_temp_shim.resolve());env['TATAMI_COMPILER_TMPDIR']=str(temp)
  flag='/D' if os.name=='nt' else '-D'
+ icon=f'{flag}ICON_FILE={payload/"app/judo_replay/tatami-replay.ico"}'
  (bundle/'BUILD-INPUTS.json').write_text(json.dumps({'app_version':version,'python':PYTHON_VERSION,
   'python_sha256':PYTHON_SHA,'windows_wheels':WHEELS,'compiler':subprocess.check_output([args.makensis,'-VERSION'],env=env,text=True).strip()},indent=2))
- subprocess.run([args.makensis,'-V2',f'{flag}VERSION={version}',f'{flag}OUTPUT={bundle/"TatamiReplay.exe"}',str(HERE/'launcher.nsi')],env=env,check=True)
+ subprocess.run([args.makensis,'-V2',icon,f'{flag}VERSION={version}',f'{flag}OUTPUT={bundle/"TatamiReplay.exe"}',str(HERE/'launcher.nsi')],env=env,check=True)
  paths=sorted(path for path in bundle.rglob('*') if path.is_file())
  manifest={path.relative_to(bundle).as_posix():sha(path) for path in paths}
  (bundle/'FILES.sha256.json').write_text(json.dumps(manifest,indent=2))
@@ -130,7 +131,7 @@ def main():
  install_file=work/'install-files.nsh';uninstall_file=work/'uninstall-files.nsh'
  install_file.write_text('\n'.join(install)+'\n');uninstall_file.write_text('\n'.join(uninstall)+'\n')
  setup=out/f'TatamiReplay-{version}-Windows-x64-Setup.exe'
- subprocess.run([args.makensis,'-V2',f'{flag}VERSION={version}',f'{flag}BUNDLE={bundle}',
+ subprocess.run([args.makensis,'-V2',icon,f'{flag}VERSION={version}',f'{flag}BUNDLE={bundle}',
   f'{flag}INSTALL_FILES={install_file}',f'{flag}UNINSTALL_FILES={uninstall_file}',f'{flag}OUTPUT={setup}',str(HERE/'setup.nsi')],env=env,check=True)
  setup.with_suffix('.exe.sha256').write_text(sha(setup)+'  '+setup.name+'\n')
  print(f'Created {setup} ({setup.stat().st_size:,} bytes)',flush=True)

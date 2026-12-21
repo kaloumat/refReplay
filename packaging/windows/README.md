@@ -37,3 +37,14 @@ Use --reuse-bundle /path/to/previous/extracted/installer to reuse runtime files
 only after every copied file matches the prior FILES.sha256.json and the runtime
 provenance matches the pinned inputs. Application source is always taken from
 the current project. Old transient compiler files are never included.
+
+## Application icon
+
+The window, launcher, installer and uninstaller share the multi-resolution
+`judo_replay/tatami-replay.ico` file. The shortcuts inherit the launcher's
+icon. To regenerate it after editing the SVG, run the following command at
+the project root with librsvg and ImageMagick 7 installed.
+
+```sh
+rsvg-convert -w 1024 packaging/tatami-replay.svg | magick png:- -depth 8 -define icon:auto-resize=256,128,64,48,32,24,16 judo_replay/tatami-replay.ico
+```
