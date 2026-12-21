@@ -5,6 +5,14 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout
                                QLabel, QSpinBox, QVBoxLayout, QWidget)
 
 from .capture import JPEG, WEBP
+from .video import H264, LOSSLESS, VIDEO_FORMATS
+
+LABELS = {
+    JPEG.codec: "JPEG  ·  Original",
+    H264.codec: "FLV  ·  H.264 high quality",
+    LOSSLESS.codec: "FLV  ·  H.264 RGB lossless",
+    WEBP.codec: "WebP  ·  Compact",
+}
 
 
 @dataclass(frozen=True)
@@ -15,7 +23,15 @@ class RecordingPreferences:
 
     @property
     def recording_format(self):
-        return replace(WEBP, quality=self.webp_quality) if self.codec == WEBP.codec else JPEG
+        if self.codec == WEBP.codec:
+            return replace(WEBP, quality=self.webp_quality)
+        return VIDEO_FORMATS.get(self.codec, JPEG)
+
+    @property
+    def label(self):
+        if self.codec == WEBP.codec:
+            return f"WebP · Q{self.webp_quality}"
+        return LABELS[self.codec]
 
     @property
     def delay(self):
@@ -35,7 +51,7 @@ class RecordingPreferences:
         legacy = number("recording/webpDelay", 0, 0, 30)
         delay = number("recording/manualWebpDelay", 0 if legacy == 2 else legacy, 0, 30)
         codec = settings.value("recording/codec")
-        return cls(WEBP.codec if codec == WEBP.codec else JPEG.codec,
+        return cls(codec if isinstance(codec, str) and codec in LABELS else JPEG.codec,
                    number("recording/webpQuality", cls.webp_quality, 1, 100),
                    delay)
 
@@ -56,8 +72,8 @@ class SettingsDialog(QDialog):
         layout.setSpacing(14)
         layout.addWidget(QLabel("RECORDING FORMAT"))
         self.codec = QComboBox()
-        self.codec.addItem("JPEG  ·  Original", JPEG.codec)
-        self.codec.addItem("WebP  ·  Compact", WEBP.codec)
+        for codec, label in LABELS.items():
+            self.codec.addItem(label, codec)
         self.codec.setCurrentIndex(self.codec.findData(preferences.codec))
         layout.addWidget(self.codec)
         self.description = QLabel()
@@ -89,12 +105,18 @@ class SettingsDialog(QDialog):
         self.update_format()
 
     def update_format(self):
-        compact = self.codec.currentData() == WEBP.codec
-        self.compact.setVisible(compact)
-        self.description.setText(
-            f"Up to {WEBP.max_edge} px on the long side. Uses less disk space and more CPU. "
-            "Replay follows the latest frame unless you set a delay." if compact else
-            f"Full camera resolution at quality {JPEG.quality}. Instant replay with higher disk usage.")
+        codec = self.codec.currentData()
+        self.compact.setVisible(codec == WEBP.codec)
+        descriptions = {
+            JPEG.codec: f"Full camera resolution at quality {JPEG.quality}. Instant replay with higher disk usage.",
+            H264.codec: (f"Full resolution with efficient, lossy compression (CRF {H264.crf}). "
+                         "One FLV video per camera. No added replay delay."),
+            LOSSLESS.codec: ("Preserves every captured pixel. One FLV video per camera. "
+                             "No added replay delay. Noisy scenes may use more space than JPEG."),
+            WEBP.codec: (f"Up to {WEBP.max_edge} px on the long side. Uses less disk space and more CPU. "
+                         "Replay follows the latest frame unless you set a delay."),
+        }
+        self.description.setText(descriptions[codec])
         self.adjustSize()
 
     def preferences(self):

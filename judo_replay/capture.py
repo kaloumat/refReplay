@@ -74,6 +74,9 @@ class RecordingFormat:
             raise OSError(f"{self.codec} frame encoding failed.")
         return data.tobytes()
 
+    def write(self, store, frame, timestamp):
+        store.append(self.encode(frame), timestamp)
+
     def check_support(self):
         # Some OpenCV distributions omit codecs. Check both directions before
         # creating a session or releasing any previously loaded recording.
@@ -150,7 +153,7 @@ class CaptureWorker(threading.Thread):
                             if shutil.disk_usage(self._store.path.parent).free < self.settings.minimum_free_bytes:
                                 raise OSError("Less than 200 MiB free; recording stopped.")
                             disk_checked = acquired
-                        self._store.append(self._format.encode(frame), acquired-self._origin)
+                        self._format.write(self._store, frame, acquired-self._origin)
                 with self._frame_lock:
                     self._latest, self._revision = frame, self._revision+1
                 self.ready.set()

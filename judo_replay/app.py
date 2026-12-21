@@ -4,7 +4,6 @@ from pathlib import Path
 import sys
 import time
 import cv2
-import numpy as np
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDialog,
@@ -451,8 +450,7 @@ class MainWindow(QMainWindow):
         return actions
 
     def show_format(self):
-        fmt = self.preferences.recording_format
-        label = f"WebP · Q{fmt.quality}" if fmt.max_edge else "JPEG · Original"
+        label = self.preferences.label
         if self.preferences.delay:
             label += f" · {self.preferences.delay} s delay"
         self.format_label.setText(label)
@@ -1057,9 +1055,7 @@ class MainWindow(QMainWindow):
         if count:
             if index!=self._last_review:
                 try:
-                    frame = cv2.imdecode(np.frombuffer(self.store.read(index),np.uint8),cv2.IMREAD_COLOR)
-                    if frame is None:
-                        raise ValueError("Frame image is corrupt.")
+                    frame = self.store.read_frame(index)
                     self.review_view.set_frame(frame)
                     self._last_review = index
                 except Exception as exc:

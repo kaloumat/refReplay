@@ -1,4 +1,4 @@
-"""Append-only encoded image tracks, readable during recording; v1 session compatibility."""
+"""Live, indexed replay tracks. Version 1 stores images, version 2 stores H.264 video."""
 from bisect import bisect_right
 from datetime import datetime, timezone
 import json
@@ -9,12 +9,19 @@ import struct
 import threading
 import uuid
 
+import cv2
+import numpy as np
+
+from .video import VIDEO_FORMATS, VideoReader, VideoWriter, flv_tags
+
 MAGIC = b"JUDORPL1"
 HEADER = struct.Struct("<dI")
 MAX_FRAME_BYTES = 64 * 1024 * 1024
 
 
-class FrameStore:
+class IndexedTrack:
+    avc_config = None
+
     def __init__(self, path: Path, writable=False):
         self.path = Path(path)
         self._lock = threading.RLock()
@@ -26,15 +33,63 @@ class FrameStore:
         try:
             if writable:
                 self._writer = self.path.open("xb", buffering=0)
-                self._writer.write(MAGIC)
             self._reader = self.path.open("rb", buffering=0)
-            if self._reader.read(len(MAGIC)) != MAGIC:
-                raise ValueError("This is not a supported replay track.")
-            if not writable:
-                self._scan()
+            self._initialize(writable)
         except Exception:
             self.close()
             raise
+
+    def __len__(self):
+        with self._lock:
+            return len(self._entries)
+
+    def timestamp(self, index):
+        with self._lock:
+            return self._times[index]
+
+    def index_at(self, timestamp):
+        with self._lock:
+            return max(0, min(len(self._times) - 1, bisect_right(self._times, timestamp) - 1))
+
+    def nearest_index(self, timestamp):
+        with self._lock:
+            before = self.index_at(timestamp)
+            after = min(before + 1, len(self._times) - 1)
+            if self._times and abs(self._times[after] - timestamp) < abs(self._times[before] - timestamp):
+                return after
+            return before
+
+    def snapshot(self):
+        """Stable read-only index for an exporter; no images copied into RAM."""
+        with self._lock:
+            return tuple(self._times), tuple(self._entries)
+
+    def finish(self):
+        with self._lock:
+            if self._writer is not None:
+                writer, self._writer = self._writer, None
+                try:
+                    writer.flush()
+                    os.fsync(writer.fileno())
+                finally:
+                    writer.close()
+
+    def close(self):
+        try:
+            self.finish()
+        finally:
+            if self._reader is not None:
+                self._reader.close()
+
+
+class FrameStore(IndexedTrack):
+    def _initialize(self, writable):
+        if writable:
+            self._writer.write(MAGIC)
+        if self._reader.read(len(MAGIC)) != MAGIC:
+            raise ValueError("This is not a supported replay track.")
+        if not writable:
+            self._scan()
 
     def _scan(self):
         size, offset = self.path.stat().st_size, len(MAGIC)
@@ -73,26 +128,6 @@ class FrameStore:
             self._entries.append((offset + HEADER.size, len(image)))
             self._times.append(timestamp)
 
-    def __len__(self):
-        with self._lock:
-            return len(self._entries)
-
-    def timestamp(self, index):
-        with self._lock:
-            return self._times[index]
-
-    def index_at(self, timestamp):
-        with self._lock:
-            return max(0, min(len(self._times) - 1, bisect_right(self._times, timestamp) - 1))
-
-    def nearest_index(self, timestamp):
-        with self._lock:
-            before = self.index_at(timestamp)
-            after = min(before + 1, len(self._times) - 1)
-            if self._times and abs(self._times[after] - timestamp) < abs(self._times[before] - timestamp):
-                return after
-            return before
-
     def read(self, index):
         with self._lock:
             offset, length = self._entries[index]
@@ -102,27 +137,79 @@ class FrameStore:
                 raise OSError("Could not read the complete frame.")
             return data
 
-    def snapshot(self):
-        """Stable read-only index for an exporter; no images copied into RAM."""
+    def read_frame(self, index):
+        frame = cv2.imdecode(np.frombuffer(self.read(index), np.uint8), cv2.IMREAD_COLOR)
+        if frame is None:
+            raise ValueError("Frame image is corrupt.")
+        return frame
+
+
+class VideoStore(IndexedTrack):
+    def __init__(self, path, profile=None):
+        self.profile = profile
+        self._encoder = self._decoder = self._index_reader = None
+        super().__init__(path, writable=profile is not None)
+
+    def _initialize(self, writable):
+        if writable:
+            self._encoder = VideoWriter(self._writer, self.profile)
+            # Reading an index must never move the replay decoder's file cursor.
+            self._index_reader = self.path.open("rb", buffering=0)
+        else:
+            size = self.path.stat().st_size
+            if size:
+                try:
+                    self._index(self._reader, 0, size)
+                except EOFError:
+                    self.recovered_tail = True
+
+    def _index(self, source, start, end):
+        for tag in flv_tags(source, start, end):
+            if isinstance(tag, bytes):
+                if self.avc_config is not None or len(tag) < 7 or tag[0] != 1:
+                    raise ValueError("Invalid H.264 configuration.")
+                self.avc_config = tag
+                continue
+            stamp, offset, length, keyframe = tag
+            if self.avc_config is None or (not self._entries and not keyframe):
+                raise ValueError("Missing H.264 configuration or keyframe.")
+            if self._times and stamp < self._times[-1]:
+                raise ValueError("Out-of-order H.264 timestamps.")
+            key = len(self._entries) if keyframe else self._entries[-1][2]
+            self._entries.append((offset, length, key))
+            self._times.append(stamp)
+
+    def append(self, frame, timestamp):
+        # The camera worker serializes appends and detaches before finish().
+        if self._writer is None:
+            raise RuntimeError("Recording is closed.")
+        start = self._writer.tell()
+        self._encoder.append(frame, timestamp)
         with self._lock:
-            return tuple(self._times), tuple(self._entries)
+            count = len(self._entries)
+            try:
+                self._index(self._index_reader, start, self._writer.tell())
+            except EOFError as exc:
+                raise OSError("Incomplete FLV frame write.") from exc
+            if len(self._entries) != count + 1:
+                raise OSError("FLV frame was not written.")
+
+    def read_frame(self, index):
+        if self._decoder is None:
+            self._decoder = VideoReader(self._reader, self._entries, self.avc_config)
+        return self._decoder.read(index)
 
     def finish(self):
-        with self._lock:
-            if self._writer is not None:
-                writer, self._writer = self._writer, None
-                try:
-                    writer.flush()
-                    os.fsync(writer.fileno())
-                finally:
-                    writer.close()
-
-    def close(self):
         try:
-            self.finish()
+            if self._encoder is not None:
+                encoder, self._encoder = self._encoder, None
+                encoder.finish()
+        except Exception as exc:
+            raise OSError(f"Could not finalize H.264: {exc}") from exc
         finally:
-            if self._reader is not None:
-                self._reader.close()
+            if self._index_reader is not None:
+                self._index_reader.close()
+            super().finish()
 
 
 def create_session_tracks(root, sources, *, recording=None):
@@ -131,17 +218,19 @@ def create_session_tracks(root, sources, *, recording=None):
     now = datetime.now(timezone.utc)
     directory = Path(root) / (now.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
     directory.mkdir(parents=True)
-    manifest = {"format_version": 1, "created_utc": now.isoformat(),
+    profile = VIDEO_FORMATS.get(recording["codec"]) if recording else None
+    extension = "flv" if profile else "jfr"
+    manifest = {"format_version": 2 if profile else 1, "created_utc": now.isoformat(),
                 "clock": "seconds since recording start; monotonic acquisition timestamps",
                 "tracks": [{"id": f"camera-{i}", "name": f"Angle {i}", "source": source,
-                            "file": f"camera-{i}.jfr"} for i, source in enumerate(sources, 1)]}
+                            "file": f"camera-{i}.{extension}"} for i, source in enumerate(sources, 1)]}
     if recording is not None:
-        # Informational only: existing v1 readers auto-detect each image.
         manifest["recording"] = recording
     stores = []
     try:
         for track in manifest["tracks"]:
-            stores.append(FrameStore(directory / track["file"], writable=True))
+            path = directory / track["file"]
+            stores.append(VideoStore(path, profile) if profile else FrameStore(path, writable=True))
         atomic_json(directory / "session.json", manifest)
         return directory, stores
     except Exception:
@@ -153,8 +242,14 @@ def create_session_tracks(root, sources, *, recording=None):
 def open_session_tracks(directory):
     directory = Path(directory).resolve()
     manifest = json.loads((directory / "session.json").read_text(encoding="utf-8"))
-    if manifest.get("format_version") != 1:
+    version = manifest.get("format_version")
+    if version not in (1, 2):
         raise ValueError("Unsupported session version.")
+    if version == 2:
+        recording = manifest.get("recording")
+        if (not isinstance(recording, dict) or recording.get("container") != "flv"
+                or recording.get("codec") not in tuple(VIDEO_FORMATS)):
+            raise ValueError("Unsupported video format.")
     tracks = manifest.get("tracks", [])
     if not isinstance(tracks, list) or not 1 <= len(tracks) <= 2:
         raise ValueError("A session must contain one or two tracks.")
@@ -167,7 +262,7 @@ def open_session_tracks(directory):
             if track in paths:
                 raise ValueError("Each angle must have a separate track file.")
             paths.add(track)
-            stores.append(FrameStore(track))
+            stores.append(VideoStore(track) if version == 2 else FrameStore(track))
         return stores
     except Exception:
         for store in stores:

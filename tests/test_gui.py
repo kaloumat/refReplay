@@ -392,3 +392,47 @@ def test_webp_follows_live_by_default_and_migrates_old_delay(window):
     connect_record(qt, w)
     assert w.transport.live and w.transport.live_delay == 0
     assert not w.delay_button.isVisible() and not errors
+
+
+@pytest.mark.parametrize("codec", ["h264", "h264rgb"])
+def test_flv_record_switch_and_export_without_added_delay(window, tmp_path, monkeypatch, codec):
+    from PySide6.QtCore import QTimer
+
+    qt, w, errors = window
+
+    def choose_video():
+        dialog = qt.activeModalWidget()
+        dialog.codec.setCurrentIndex(dialog.codec.findData(codec))
+        dialog.accept()
+
+    QTimer.singleShot(0, choose_video)
+    w.settings_button.click()
+    assert gui.RecordingPreferences.load(w.settings).codec == codec
+    connect_record(qt, w)
+    assert w.transport.live and w.transport.live_delay == 0
+    assert not w.delay_button.isVisible() and not w.settings_button.isEnabled()
+    assert all(s.path.suffix == ".flv" for s in w.stores)
+    w.seek(3)
+    w.set_in()
+    w.select_angle(1)
+    assert w.transport.position == w.mark_in
+    w.seek(11)
+    w.set_out()
+    w.create_marked()
+    w.export_angles.setCurrentIndex(w.export_angles.count() - 1)
+    out = tmp_path / "exports"
+    monkeypatch.setattr(gui.QFileDialog, "getExistingDirectory", lambda *args: str(out))
+    w.export_selected()
+    w.go_live()
+    wait_for(lambda: w.export_job is None, qt)
+    assert w.recording and len(list(out.glob("*.mp4"))) == 2
+    assert w.review_view._original.size().toTuple() == (1280, 720)
+    w.stop_recording()
+    directory = w.session_path
+    monkeypatch.setattr(gui.QFileDialog, "getExistingDirectory", lambda *args: str(directory))
+    w.open_saved()
+    wait_for(lambda: w.load_job is None, qt)
+    assert len(w.stores) == 2 and len(w.book.clips) == 1
+    w.review_clip()
+    assert w.transport.position == w.book.clips[0].start
+    assert not errors

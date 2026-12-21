@@ -1,5 +1,6 @@
 """Check the installed runtime with synthetic footage; no camera is accessed."""
 import argparse
+from dataclasses import asdict
 import json
 import os
 from pathlib import Path
@@ -13,16 +14,35 @@ def main():
     os.environ['QT_QPA_PLATFORM']='offscreen'
     result={'python':sys.version,'passed':False}
     try:
+        import av
         import cv2
         import numpy as np
         from PySide6.QtWidgets import QApplication,QLabel
         from judo_replay.storage import create_session_tracks,open_session_tracks
         from judo_replay.clips import range_clip
+        from judo_replay.video import H264, LOSSLESS
         from judo_replay.export import ExportJob,TrackSnapshot
         app=QApplication([]);label=QLabel('Tatami Replay diagnostics');label.show();app.processEvents()
         assert not label.grab().isNull()
-        result.update(qt_widgets=True,opencv=cv2.__version__,numpy=np.__version__,encoders={})
+        result.update(qt_widgets=True,pyav=av.__version__,opencv=cv2.__version__,numpy=np.__version__,encoders={})
         with tempfile.TemporaryDirectory(prefix='TatamiReplay-check-') as folder:
+            for profile in (H264, LOSSLESS):
+                profile.check_support()
+                path, (video,) = create_session_tracks(folder, ['test'], recording=asdict(profile))
+                try:
+                    image = np.random.default_rng(42).integers(0, 256, (48, 64, 3), np.uint8)
+                    video.append(image, 0)
+                    assert video.read_frame(0).shape == image.shape
+                finally:
+                    video.close()
+                loaded, = open_session_tracks(path)
+                try:
+                    decoded = loaded.read_frame(0)
+                    if profile == LOSSLESS:
+                        np.testing.assert_array_equal(decoded, image)
+                    result['encoders'][profile.codec] = {'passed': decoded.shape == image.shape}
+                finally:
+                    loaded.close()
             path,stores=create_session_tracks(Path(folder),['test one','test two'])
             try:
                 for store in stores:

@@ -1,4 +1,4 @@
-# Tatami Replay 0.6.2
+# Tatami Replay 0.7.0
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -30,6 +30,10 @@ From the project folder:
 python -m pip install -e .
 python -m judo_replay
 ```
+
+When upgrading a source checkout, rerun `python -m pip install -e .` to install
+PyAV. Its standard wheels supply the FFmpeg and x264 libraries for H.264
+recording. No separate FFmpeg command-line installation is required.
 
 The installed `judo-replay` command also starts the app. Optionally set the
 recording location at launch:
@@ -87,7 +91,23 @@ user account, applies to both angles and is locked while recording.
 | Recording format | Stored image | Replay when recording starts |
 | --- | --- | --- |
 | JPEG · Original (default) | Full input resolution, quality 92 | Latest recorded frame |
+| FLV · H.264 high quality | Full resolution, lossy H.264 at CRF 17 | Latest recorded frame |
+| FLV · H.264 RGB lossless | Exact captured BGR pixels, CRF 0 | Latest recorded frame |
 | WebP · Compact | Long side up to 640 px, quality 1–100 (default 35) | Latest recorded frame, optional delay of 1–30 s |
+
+For smaller recordings without downscaling, try **FLV · H.264 high quality**.
+The encoder can reuse detail from earlier frames. Fine detail and color can
+still change because this mode uses lossy compression and normally 4:2:0
+chroma sampling. For pixel-exact recordings, choose **FLV · H.264 RGB
+lossless**. This preserves the frames delivered by the camera driver. Sensor
+noise or rapid motion can make lossless files much larger than JPEG. Measure
+a sample at the venue before planning storage.
+
+Both FLV modes record a single standard video file per angle, without audio
+or a second image log. A player with FLV and H.264 support such as VLC can
+open these files individually. RGB lossless needs High 4:4:4 Predictive
+support. The clip export choices remain MP4 and AVI, both lossy even from
+a lossless source. Keep the original video if pixel fidelity matters.
 
 WebP keeps the aspect ratio and never enlarges a smaller input. Lower quality
 usually saves disk space. Compact recordings and exports have less detail,
@@ -98,8 +118,8 @@ with WebP read and write support.
 No delay is added by default. The former 2 s WebP default resets to Off on
 upgrade. To keep a 2 s delay, select it again in Settings and save.
 
-An optional WebP replay delay affects only automatic follow. The picture holds at the first
-frame until the delay fills. **LIVE** (**L**) skips to the latest frame and
+An optional WebP replay delay affects only automatic follow. The picture
+holds at the first frame until the delay fills. **LIVE** (**L**) skips to the latest frame and
 **Delay** (**D**) resumes delayed follow. The live monitors stay current and
 the entire recorded range is available for seeking and export. Stopping while
 following with a delay pauses at the review point. Press Play to watch the tail.
@@ -230,9 +250,17 @@ disk bandwidth; test your target setup before an event.
 ## Session storage and recovery
 
 Default recordings are under `~/JudoReplay/recordings/`. Each session contains
-`session.json`, `camera-1.jfr`, optional `camera-2.jfr`, and `clips.json` once a
-clip is created. Keep the entire folder to reopen the recording and its clips.
-Exports are standalone MP4/AVI files; they do not require the original session.
+`session.json`, one or two tracks (`camera-1.flv` and optionally `camera-2.flv`
+for H.264, or `.jfr` files for JPEG/WebP) and `clips.json` once a clip is
+created. Keep the entire folder to reopen the recording and its clips.
+Exports are standalone MP4/AVI files.
+
+Version 2 sessions use FLV with a shared millisecond clock. Capture flushes
+each H.264 packet immediately, without B-frame reordering. A keyframe at least
+every 15 frames bounds the work needed for seeking or stepping backward.
+Replay and export have independent decoders. Changing a camera's resolution
+during a video recording stops the recording. Start a new session to use
+the new resolution. Older versions of Tatami Replay cannot open v2 sessions.
 
 The version 1 track layout uses the eight-byte magic `JUDORPL1`, followed
 by little-endian records of float64 timestamp, uint32 payload length and
@@ -247,9 +275,10 @@ Power loss, filesystem corruption, and device failure can still lose data.
 
 Clips use an atomic JSON write. Invalid clip metadata is reported on load rather
 than silently overwritten. Opening a long session indexes frames in the background.
-Only the current display frames and an index are kept in RAM; index memory grows
-with recording length. Export snapshots the index and uses independent file
-handles, avoiding a shared seek cursor with live replay.
+The frame index grows with recording length. The video encoder and decoder
+keep a limited set of reference frames in RAM. Export snapshots the index
+and uses independent file handles, avoiding a shared seek cursor with live
+replay.
 
 JPEG tracks can be large. Measure a trial recording with your actual cameras
 before budgeting space. Capture stops below 200 MiB free (checked every second),
@@ -286,7 +315,8 @@ Windows/macOS backends and event-length performance need target-machine testing.
 | Module | Responsibility |
 | --- | --- |
 | `capture.py` | Camera discovery, one worker per input, two demos, shared recording origin |
-| `storage.py` | Thread-safe image logs, random access, recovery, sessions, atomic JSON |
+| `storage.py` | Track indices, random access, recovery, sessions, atomic JSON |
+| `video.py` | H.264 encoding, FLV packet indexing and keyframe-based replay |
 | `playback.py` | Shared session clock, nearest-frame angle switching, frame transport |
 | `clips.py` | Marked/centered clip ranges, persistence, future-footage finalization |
 | `export.py` | Independent snapshots, timestamp resampling, background export, validation |
@@ -299,4 +329,4 @@ API references: [Qt for Python](https://doc.qt.io/qtforpython-6/) and
 ## License
 
 Project source is MIT licensed. Third-party dependencies have their own licenses;
-review Qt/PySide6 distribution obligations when shipping a bundled executable.
+review Qt/PySide6, FFmpeg and x264 distribution obligations when shipping a bundled executable.

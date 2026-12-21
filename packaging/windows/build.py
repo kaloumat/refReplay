@@ -17,6 +17,7 @@ PROJECT=HERE.parents[1]
 PYTHON_VERSION='3.14.10'
 PYTHON_SHA='90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
 WHEELS={
+ 'av-17.1.0-cp311-abi3-win_amd64.whl':'5df5c1172ef1cf65a1529d612f7da7798ce2cf82c1ff7212466b538a6cc7214c',
  'numpy-2.5.4-cp314-cp314-win_amd64.whl':'2ca144f15135b6212a5c47b1e2aeca6e412f102f95a2d5d88d8aec77eb255de3',
  'opencv_python_headless-5.0.0.93-cp37-abi3-win_amd64.whl':'829717b6a95554f273e49e357cee3b3a2a26b6f4842fbc1bed2b45bdd8f87e0e',
  'pyside6_essentials-6.12.0-cp310-abi3-win_amd64.whl':'c9a95102aa23c1f86516a30d5a9be37552d324eee7e567eb7508973f1218cb42',
@@ -83,7 +84,7 @@ def main():
   if any(not (wheels/name).exists() for name in WHEELS):
    subprocess.run([sys.executable,'-m','pip','download','--dest',str(wheels),'--platform','win_amd64',
      '--python-version','3.14','--implementation','cp','--abi','cp314','--only-binary=:all:',
-     'PySide6-Essentials==6.12.0','shiboken6==6.12.0','opencv-python-headless==5.0.0.93','numpy==2.5.4'],check=True)
+     'av==17.1.0','PySide6-Essentials==6.12.0','shiboken6==6.12.0','opencv-python-headless==5.0.0.93','numpy==2.5.4'],check=True)
   for name,expected in WHEELS.items():
    if sha(wheels/name)!=expected:raise ValueError('Wheel checksum mismatch: '+name)
   extract(embed,runtime)
