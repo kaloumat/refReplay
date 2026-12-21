@@ -22,6 +22,12 @@ pinned Windows dependencies when absent. --work chooses a cache directory;
 Each build uses a fresh bundle tree, and creates literal file inclusion and
 uninstaller lists. The uninstaller never recursively removes user folders.
 
+If the build host cannot access python.org, add `--python-source nuget` to
+use the Python Software Foundation's 64-bit CPython package from NuGet.
+Both sources use the same Python version with separate pinned checksums.
+The installer records the exact URL and hash in `BUILD-INPUTS.json`.
+When using `--reuse-bundle`, select the same Python source as the prior build.
+
 The --compiler-temp-shim option is only for a Linux build host without a usable
 C-library temporary directory. It points to a host-only shared library that
 redirects tmpfile into the selected work directory. It is never distributed in

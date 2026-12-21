@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 import urllib.request
 import uuid
@@ -15,7 +16,11 @@ from zipfile import ZipFile
 HERE=Path(__file__).resolve().parent
 PROJECT=HERE.parents[1]
 PYTHON_VERSION='3.14.10'
-PYTHON_SHA='90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
+PYTHON_SOURCES={
+ 'python.org':(f'https://www.python.org/ftp/python/{PYTHON_VERSION}/python-{PYTHON_VERSION}-embed-amd64.zip',
+               '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'),
+ 'nuget':(f'https://api.nuget.org/v3-flatcontainer/python/{PYTHON_VERSION}/python.{PYTHON_VERSION}.nupkg',
+          'f54ba67c9951c3d773ea47d2bb095150c037c399f0423a968bcda22809241784')}
 WHEELS={
  'av-17.1.0-cp311-abi3-win_amd64.whl':'5df5c1172ef1cf65a1529d612f7da7798ce2cf82c1ff7212466b538a6cc7214c',
  'numpy-2.5.4-cp314-cp314-win_amd64.whl':'2ca144f15135b6212a5c47b1e2aeca6e412f102f95a2d5d88d8aec77eb255de3',
@@ -39,6 +44,18 @@ def extract(path,dest):
   z.extractall(dest)
 
 
+def extract_python(archive,runtime):
+ if archive.suffix=='.nupkg':
+  # The PSF's x64 NuGet package keeps the standard library and DLLs in
+  # separate directories. Leave out development headers, import libs and pip.
+  with tempfile.TemporaryDirectory(dir=archive.parent) as temp:
+   extract(archive,temp)
+   shutil.copytree(Path(temp)/'tools',runtime,dirs_exist_ok=True,
+                   ignore=shutil.ignore_patterns('include','libs','site-packages','ensurepip'))
+ else:
+  extract(archive,runtime)
+
+
 def dll_version(path):
  import pefile
  pe=pefile.PE(str(path))
@@ -51,9 +68,12 @@ def main():
  p.add_argument('--work',type=Path,default=PROJECT/'build/windows')
  p.add_argument('--output',type=Path,default=PROJECT/'dist')
  p.add_argument('--makensis',default='makensis')
+ p.add_argument('--python-source',choices=PYTHON_SOURCES,default='python.org',
+                help='Official CPython x64 distribution to download or reuse')
  p.add_argument('--compiler-temp-shim',type=Path)
  p.add_argument('--reuse-bundle',type=Path,help='Reuse only hash-verified Windows runtime files from a previous extracted installer')
  args=p.parse_args();work=args.work.resolve();out=args.output.resolve()
+ python_url,python_sha=PYTHON_SOURCES[args.python_source]
  work.mkdir(parents=True,exist_ok=True);out.mkdir(parents=True,exist_ok=True)
  downloads=work/'downloads';wheels=work/'wheels'
  downloads.mkdir(exist_ok=True);wheels.mkdir(exist_ok=True)
@@ -65,7 +85,7 @@ def main():
  if args.reuse_bundle:
   old=args.reuse_bundle.resolve()
   prior=json.loads((old/'BUILD-INPUTS.json').read_text())
-  if prior.get('python')!=PYTHON_VERSION or prior.get('python_sha256')!=PYTHON_SHA or prior.get('windows_wheels')!=WHEELS:
+  if prior.get('python')!=PYTHON_VERSION or prior.get('python_sha256')!=python_sha or prior.get('windows_wheels')!=WHEELS:
    raise ValueError('Previous bundle runtime provenance differs from pinned inputs')
   manifest=json.loads((old/'FILES.sha256.json').read_text())
   prefix=f"payload-{prior['app_version']}/runtime/"
@@ -77,17 +97,17 @@ def main():
    if sha(source)!=expected:raise ValueError('Previous runtime checksum mismatch: '+name)
    target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,target)
  else:
-  embed=downloads/f'python-{PYTHON_VERSION}-embed-amd64.zip'
-  if not embed.exists():
-   with urllib.request.urlopen(f'https://www.python.org/ftp/python/{PYTHON_VERSION}/{embed.name}',timeout=60) as r,embed.open('wb') as f:shutil.copyfileobj(r,f)
-  if sha(embed)!=PYTHON_SHA:raise ValueError('Python archive checksum mismatch')
+  archive=downloads/python_url.rsplit('/',1)[1]
+  if not archive.exists():
+   with urllib.request.urlopen(python_url,timeout=60) as r,archive.open('wb') as f:shutil.copyfileobj(r,f)
+  if sha(archive)!=python_sha:raise ValueError('Python archive checksum mismatch')
   if any(not (wheels/name).exists() for name in WHEELS):
    subprocess.run([sys.executable,'-m','pip','download','--dest',str(wheels),'--platform','win_amd64',
      '--python-version','3.14','--implementation','cp','--abi','cp314','--only-binary=:all:',
      'av==17.1.0','PySide6-Essentials==6.12.0','shiboken6==6.12.0','opencv-python-headless==5.0.0.93','numpy==2.5.4'],check=True)
   for name,expected in WHEELS.items():
    if sha(wheels/name)!=expected:raise ValueError('Wheel checksum mismatch: '+name)
-  extract(embed,runtime)
+  extract_python(archive,runtime)
   for name in WHEELS:extract(wheels/name,site)
   candidates={}
   for directory in (runtime,site/'PySide6',site/'shiboken6'):
@@ -96,7 +116,8 @@ def main():
   for name,paths in candidates.items():
    best=max(paths,key=dll_version)
    if best.resolve()!=(runtime/name).resolve():shutil.copy2(best,runtime/name)
- (runtime/'python314._pth').write_text('python314.zip\n.\nLib\\site-packages\n..\\app\nimport site\n')
+ stdlib='Lib\nDLLs' if args.python_source=='nuget' else 'python314.zip'
+ (runtime/'python314._pth').write_text(stdlib+'\n.\nLib\\site-packages\n..\\app\nimport site\n')
  shutil.copytree(PROJECT/'judo_replay',payload/'app/judo_replay',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
  for name in ('launch.pyw','diagnostics.py'):shutil.copy2(HERE/name,payload/name)
  for name,target in [('LICENSE','LICENSE.txt'),('README.md','README.md'),('VERIFICATION.md','VERIFICATION.md')]:
@@ -111,7 +132,8 @@ def main():
  flag='/D' if os.name=='nt' else '-D'
  icon=f'{flag}ICON_FILE={payload/"app/judo_replay/tatami-replay.ico"}'
  (bundle/'BUILD-INPUTS.json').write_text(json.dumps({'app_version':version,'python':PYTHON_VERSION,
-  'python_sha256':PYTHON_SHA,'windows_wheels':WHEELS,'compiler':subprocess.check_output([args.makensis,'-VERSION'],env=env,text=True).strip()},indent=2))
+  'python_url':python_url,'python_sha256':python_sha,'windows_wheels':WHEELS,
+  'compiler':subprocess.check_output([args.makensis,'-VERSION'],env=env,text=True).strip()},indent=2))
  subprocess.run([args.makensis,'-V2',icon,f'{flag}VERSION={version}',f'{flag}OUTPUT={bundle/"TatamiReplay.exe"}',str(HERE/'launcher.nsi')],env=env,check=True)
  paths=sorted(path for path in bundle.rglob('*') if path.is_file())
  manifest={path.relative_to(bundle).as_posix():sha(path) for path in paths}
