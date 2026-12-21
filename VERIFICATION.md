@@ -1,3 +1,16 @@
+# Verification — replay delay and WebP resolution
+
+All 56 tests passed with Qt offscreen on Linux. Tests cover the optional
+delay across all four recording formats and both angles, settings migration,
+resolution limits, portrait frames and reopening full-resolution WebP tracks.
+
+Two synthetic inputs recorded at about 30 fps each with WebP Original at
+quality 80. For the same 90 demo frames at 1280 × 720, the encoded images
+totaled 1.16 MB for WebP at quality 80 and 4.39 MB for JPEG at quality 92,
+excluding track headers. The codecs use different quality scales. This is
+a comparison at the same resolution, without a claim of equal image quality.
+Real camera throughput and disk usage will vary.
+
 # Verification — full-resolution FLV recording
 
 The Linux offscreen suite passed all 46 tests with Python 3.12.14,

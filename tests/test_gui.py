@@ -470,3 +470,45 @@ def test_shared_replay_delay_for_all_recording_formats(window, codec):
     assert w.transport.live_delay == 1
     w.stop_recording()
     assert not w.transport.live and not errors
+
+
+def test_original_webp_resolution_persists_and_records_both_angles(window):
+    import json
+    from PySide6.QtCore import QTimer
+    from judo_replay.storage import open_session_tracks
+
+    qt, w, errors = window
+
+    def choose_original():
+        dialog = qt.activeModalWidget()
+        dialog.codec.setCurrentIndex(dialog.codec.findData("webp"))
+        dialog.resolution.setCurrentIndex(dialog.resolution.findData(0))
+        dialog.quality.setValue(80)
+        dialog.accept()
+
+    QTimer.singleShot(0, choose_original)
+    w.settings_button.click()
+    saved = gui.RecordingPreferences.load(w.settings)
+    assert saved == w.preferences == gui.RecordingPreferences("webp", 80, 0, None)
+    dialog = gui.SettingsDialog(w, saved)
+    assert dialog.resolution.currentText() == "Original"
+    assert dialog.form.isRowVisible(dialog.resolution)
+    dialog.codec.setCurrentIndex(dialog.codec.findData("jpeg"))
+    assert not dialog.form.isRowVisible(dialog.resolution)
+    assert dialog.form.isRowVisible(dialog.delay)
+    dialog.deleteLater()
+
+    connect_record(qt, w)
+    w.stop_recording()
+    manifest = json.loads((w.session_path / "session.json").read_text())
+    assert manifest["recording"] == {"codec": "webp", "quality": 80, "max_edge": None}
+    reopened = open_session_tracks(w.session_path)
+    try:
+        assert len(reopened) == 2
+        for store in reopened:
+            assert store.read(0)[8:12] == b"WEBP"
+            assert store.read_frame(0).shape == (720, 1280, 3)
+    finally:
+        for store in reopened:
+            store.close()
+    assert not errors

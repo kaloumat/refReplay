@@ -181,3 +181,19 @@ def test_delayed_follow_tracks_shared_clock_and_steps_from_display(tmp_path):
     finally:
         for store in stores:
             store.close()
+
+
+@pytest.mark.parametrize("limit, expected", [
+    (640, (360, 640)), (960, (540, 960)), (1280, (720, 1280)),
+    (1920, (1080, 1920)), (None, (1080, 1920)),
+])
+def test_webp_resolution_limits_preserve_aspect_ratio_and_never_upscale(limit, expected):
+    from judo_replay.settings import RecordingPreferences
+
+    profile = RecordingPreferences("webp", webp_max_edge=limit).recording_format
+    profile.check_support()
+    for shape, output in [((1080, 1920), expected), ((1920, 1080), expected[::-1]),
+                          ((119, 213), (119, 213))]:
+        encoded = profile.encode(np.full((*shape, 3), 130, np.uint8))
+        decoded = cv2.imdecode(np.frombuffer(encoded, np.uint8), cv2.IMREAD_COLOR)
+        assert decoded.shape[:2] == output

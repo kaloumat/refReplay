@@ -11,8 +11,10 @@ LABELS = {
     JPEG.codec: "JPEG  ·  Original",
     H264.codec: "FLV  ·  H.264 high quality",
     LOSSLESS.codec: "FLV  ·  H.264 RGB lossless",
-    WEBP.codec: "WebP  ·  Compact",
+    WEBP.codec: "WebP  ·  Adjustable resolution",
 }
+# Zero in QSettings and the dropdown means no resizing.
+WEBP_LIMITS = (0, 1920, 1280, 960, WEBP.max_edge)
 
 
 @dataclass(frozen=True)
@@ -20,17 +22,19 @@ class RecordingPreferences:
     codec: str = JPEG.codec
     webp_quality: int = WEBP.quality
     delay: int = 0
+    webp_max_edge: int | None = WEBP.max_edge
 
     @property
     def recording_format(self):
         if self.codec == WEBP.codec:
-            return replace(WEBP, quality=self.webp_quality)
+            return replace(WEBP, quality=self.webp_quality, max_edge=self.webp_max_edge)
         return VIDEO_FORMATS.get(self.codec, JPEG)
 
     @property
     def label(self):
         if self.codec == WEBP.codec:
-            return f"WebP · Q{self.webp_quality}"
+            size = f"≤{self.webp_max_edge} px" if self.webp_max_edge else "Original"
+            return f"WebP · {size} · Q{self.webp_quality}"
         return LABELS[self.codec]
 
     @classmethod
@@ -49,13 +53,17 @@ class RecordingPreferences:
         codec = settings.value("recording/codec")
         # A dormant WebP preference shouldn't delay an existing JPEG or FLV setup.
         delay = number("recording/replayDelay", webp_delay if codec == WEBP.codec else 0, 0, 30)
+        limit = number("recording/webpMaxEdge", WEBP.max_edge, 0, max(WEBP_LIMITS))
+        if limit not in WEBP_LIMITS:
+            limit = WEBP.max_edge
         return cls(codec if isinstance(codec, str) and codec in LABELS else JPEG.codec,
                    number("recording/webpQuality", cls.webp_quality, 1, 100),
-                   delay)
+                   delay, limit or None)
 
     def save(self, settings):
         settings.setValue("recording/codec", self.codec)
         settings.setValue("recording/webpQuality", self.webp_quality)
+        settings.setValue("recording/webpMaxEdge", self.webp_max_edge or 0)
         settings.setValue("recording/replayDelay", self.delay)
         settings.sync()
 
@@ -79,6 +87,11 @@ class SettingsDialog(QDialog):
         layout.addWidget(self.description)
         self.form = QFormLayout()
         layout.addLayout(self.form)
+        self.resolution = QComboBox()
+        for limit in WEBP_LIMITS:
+            self.resolution.addItem(f"Up to {limit} px" if limit else "Original", limit)
+        self.resolution.setCurrentIndex(self.resolution.findData(preferences.webp_max_edge or 0))
+        self.form.addRow("WebP resolution  ·  long side", self.resolution)
         self.quality = QSpinBox()
         self.quality.setRange(1, 100)
         self.quality.setValue(preferences.webp_quality)
@@ -102,6 +115,7 @@ class SettingsDialog(QDialog):
 
     def update_format(self):
         codec = self.codec.currentData()
+        self.form.setRowVisible(self.resolution, codec == WEBP.codec)
         self.form.setRowVisible(self.quality, codec == WEBP.codec)
         descriptions = {
             JPEG.codec: f"Full camera resolution at quality {JPEG.quality}. Higher disk usage.",
@@ -109,10 +123,12 @@ class SettingsDialog(QDialog):
                          "One FLV video per camera."),
             LOSSLESS.codec: ("Preserves every captured pixel. One FLV video per camera. "
                              "Noisy scenes may use more space than JPEG."),
-            WEBP.codec: f"Up to {WEBP.max_edge} px on the long side. Uses less disk space and more CPU.",
+            WEBP.codec: ("Original keeps the camera resolution, just like JPEG. "
+                         "Larger frames use more CPU and disk space."),
         }
         self.description.setText(descriptions[codec])
         self.adjustSize()
 
     def preferences(self):
-        return RecordingPreferences(self.codec.currentData(), self.quality.value(), self.delay.value())
+        return RecordingPreferences(self.codec.currentData(), self.quality.value(),
+                                    self.delay.value(), self.resolution.currentData() or None)
