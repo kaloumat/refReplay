@@ -2,7 +2,7 @@
 from dataclasses import dataclass, replace
 
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout,
-                               QLabel, QSpinBox, QVBoxLayout, QWidget)
+                               QLabel, QSpinBox, QVBoxLayout)
 
 from .capture import JPEG, WEBP
 from .video import H264, LOSSLESS, VIDEO_FORMATS
@@ -19,7 +19,7 @@ LABELS = {
 class RecordingPreferences:
     codec: str = JPEG.codec
     webp_quality: int = WEBP.quality
-    webp_delay: int = 0
+    delay: int = 0
 
     @property
     def recording_format(self):
@@ -33,10 +33,6 @@ class RecordingPreferences:
             return f"WebP · Q{self.webp_quality}"
         return LABELS[self.codec]
 
-    @property
-    def delay(self):
-        return self.webp_delay if self.codec == WEBP.codec else 0
-
     @classmethod
     def load(cls, settings):
         def number(key, default, low, high):
@@ -49,8 +45,10 @@ class RecordingPreferences:
         # Earlier versions saved 2 s even if the user never touched the control.
         # Keep other legacy delays, and distinguish an explicit 2 s going forward.
         legacy = number("recording/webpDelay", 0, 0, 30)
-        delay = number("recording/manualWebpDelay", 0 if legacy == 2 else legacy, 0, 30)
+        webp_delay = number("recording/manualWebpDelay", 0 if legacy == 2 else legacy, 0, 30)
         codec = settings.value("recording/codec")
+        # A dormant WebP preference shouldn't delay an existing JPEG or FLV setup.
+        delay = number("recording/replayDelay", webp_delay if codec == WEBP.codec else 0, 0, 30)
         return cls(codec if isinstance(codec, str) and codec in LABELS else JPEG.codec,
                    number("recording/webpQuality", cls.webp_quality, 1, 100),
                    delay)
@@ -58,7 +56,7 @@ class RecordingPreferences:
     def save(self, settings):
         settings.setValue("recording/codec", self.codec)
         settings.setValue("recording/webpQuality", self.webp_quality)
-        settings.setValue("recording/manualWebpDelay", self.webp_delay)
+        settings.setValue("recording/replayDelay", self.delay)
         settings.sync()
 
 
@@ -79,20 +77,18 @@ class SettingsDialog(QDialog):
         self.description = QLabel()
         self.description.setWordWrap(True)
         layout.addWidget(self.description)
-        self.compact = QWidget()
-        form = QFormLayout(self.compact)
-        form.setContentsMargins(0, 0, 0, 0)
+        self.form = QFormLayout()
+        layout.addLayout(self.form)
         self.quality = QSpinBox()
         self.quality.setRange(1, 100)
         self.quality.setValue(preferences.webp_quality)
-        form.addRow("WebP quality  ·  lower saves space", self.quality)
+        self.form.addRow("WebP quality  ·  lower saves space", self.quality)
         self.delay = QSpinBox()
         self.delay.setRange(0, 30)
-        self.delay.setValue(preferences.webp_delay)
+        self.delay.setValue(preferences.delay)
         self.delay.setSuffix(" s")
         self.delay.setSpecialValueText("Off")
-        form.addRow("Optional replay delay", self.delay)
-        layout.addWidget(self.compact)
+        self.form.addRow("Optional replay delay", self.delay)
         note = QLabel("Applies to both angles on the next recording.\nLive monitors and export settings stay unchanged.")
         note.setObjectName("muted")
         layout.addWidget(note)
@@ -106,15 +102,14 @@ class SettingsDialog(QDialog):
 
     def update_format(self):
         codec = self.codec.currentData()
-        self.compact.setVisible(codec == WEBP.codec)
+        self.form.setRowVisible(self.quality, codec == WEBP.codec)
         descriptions = {
-            JPEG.codec: f"Full camera resolution at quality {JPEG.quality}. Instant replay with higher disk usage.",
+            JPEG.codec: f"Full camera resolution at quality {JPEG.quality}. Higher disk usage.",
             H264.codec: (f"Full resolution with efficient, lossy compression (CRF {H264.crf}). "
-                         "One FLV video per camera. No added replay delay."),
+                         "One FLV video per camera."),
             LOSSLESS.codec: ("Preserves every captured pixel. One FLV video per camera. "
-                             "No added replay delay. Noisy scenes may use more space than JPEG."),
-            WEBP.codec: (f"Up to {WEBP.max_edge} px on the long side. Uses less disk space and more CPU. "
-                         "Replay follows the latest frame unless you set a delay."),
+                             "Noisy scenes may use more space than JPEG."),
+            WEBP.codec: f"Up to {WEBP.max_edge} px on the long side. Uses less disk space and more CPU.",
         }
         self.description.setText(descriptions[codec])
         self.adjustSize()
