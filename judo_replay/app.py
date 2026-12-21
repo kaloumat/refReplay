@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDia
 from .capture import CaptureWorker, Job, discover_cameras
 from .clips import ClipBook, centered_clip, range_clip
 from .export import ExportJob, TrackSnapshot
+from .hardware_dialog import HardwareDialog
 from .playback import Transport
 from .settings import RecordingPreferences, SettingsDialog
 from .storage import create_session_tracks, open_session_tracks
@@ -177,6 +178,7 @@ class MainWindow(QMainWindow):
         self.transport = Transport()
         self.recording = False
         self.scan_job = self.load_job = self.export_job = None
+        self.hardware_dialog = None
         self._load_path = None
         self._last_revision = [-1,-1]
         self._last_review = -1
@@ -224,6 +226,9 @@ class MainWindow(QMainWindow):
         row.addWidget(self.format_label)
         self.settings_button = self.button("Settings", self.open_settings)
         row.addWidget(self.settings_button)
+        self.hardware_button = self.button("Hardware Check", self.check_hardware)
+        self.hardware_button.setToolTip("Benchmark the recording formats and estimate storage per hour")
+        row.addWidget(self.hardware_button)
         row.addSpacing(12)
         self.show_format()
         self.record_badge = QLabel("● NOT RECORDING")
@@ -461,12 +466,33 @@ class MainWindow(QMainWindow):
             return
         dialog = SettingsDialog(self, self.preferences)
         if dialog.exec():
-            self.preferences = dialog.preferences()
-            self.preferences.save(self.settings)
-            self.show_format()
-            if self.settings.status() != QSettings.Status.NoError:
-                self.report("Settings applied for this run but could not be saved.")
+            self.apply_preferences(dialog.preferences())
         dialog.deleteLater()
+
+    def apply_preferences(self, preferences):
+        self.preferences = preferences
+        self.preferences.save(self.settings)
+        self.show_format()
+        if self.settings.status() != QSettings.Status.NoError:
+            self.report("Settings applied for this run but could not be saved.")
+
+    def check_hardware(self):
+        if not self.hardware_button.isEnabled() or self.hardware_dialog is not None:
+            return
+        count = len(self.workers) or (1 if self.sources2.currentData() is None else 2)
+        dialog = HardwareDialog(self, self.root, self.workers, count, self.preferences)
+        self.hardware_dialog = dialog
+        self.update_enabled()
+
+        def finished(accepted):
+            self.hardware_dialog = None
+            if accepted and dialog.recommended is not None and not self._shutdown:
+                self.apply_preferences(dialog.recommended)
+            dialog.deleteLater()
+            self.update_enabled()
+
+        dialog.finished.connect(finished)
+        dialog.open()
 
     def _keys(self):
         for key,fn in [("Space",self.toggle_play),("Left",lambda:self.step(-1)),
@@ -615,7 +641,7 @@ class MainWindow(QMainWindow):
             self.sources.setCurrentIndex(2)
 
     def update_enabled(self):
-        busy = self.load_job is not None or self._shutdown
+        busy = self.load_job is not None or self._shutdown or self.hardware_dialog is not None
         exporting = self.export_job is not None
         connected, scanning = bool(self.workers), self.scan_job is not None
         ready = connected and all(w is not None and w.ready.is_set() and not w.finished.is_set() for w in self.workers)
@@ -628,6 +654,8 @@ class MainWindow(QMainWindow):
         self.open_button.setEnabled(not self.recording and not busy and not exporting)
         self.folder_button.setEnabled(not self.recording and not busy)
         self.settings_button.setEnabled(not self.recording and not busy)
+        self.hardware_button.setEnabled(not (self.recording or busy or exporting or scanning or self._stopping)
+                                        and (not connected or ready))
         has_frames = self.store is not None and len(self.store)>0 and not busy
         any_frames = not busy and any(len(s) for s in self.stores)
         for b in self.review_buttons:
@@ -751,6 +779,8 @@ class MainWindow(QMainWindow):
             self.tick_review()
 
     def toggle_recording(self):
+        if self.hardware_dialog is not None:
+            return
         if self.recording:
             self.stop_recording()
             return
@@ -1043,7 +1073,8 @@ class MainWindow(QMainWindow):
         self.record_badge.setText("● RECORDING" if self.recording else "● NOT RECORDING")
         self.record_badge.setStyleSheet("color: #ff7c8b" if self.recording else "color: #8fa4b6")
         self.update_enabled()
-        if self._shutdown and not self.workers and self.load_job is None and self.export_job is None:
+        if (self._shutdown and not self.workers and self.load_job is None
+                and self.export_job is None and self.hardware_dialog is None):
             self.close()
 
     def tick_review(self):
@@ -1094,8 +1125,11 @@ class MainWindow(QMainWindow):
         self.exit_picture_fullscreen()
         if self.recording:
             self.stop_recording()
-        if self.workers or self.load_job is not None or self.export_job is not None:
+        if (self.workers or self.load_job is not None or self.export_job is not None
+                or self.hardware_dialog is not None):
             self._shutdown = True
+            if self.hardware_dialog is not None:
+                self.hardware_dialog.reject()
             self._stop_cameras()
             self.cancel_export()
             self.statusBar().showMessage("Finishing background work before closing…")

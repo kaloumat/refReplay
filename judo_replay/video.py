@@ -34,6 +34,7 @@ class VideoFormat:
 H264 = VideoFormat("h264", 17)
 LOSSLESS = VideoFormat("h264rgb", 0)
 VIDEO_FORMATS = {fmt.codec: fmt for fmt in (H264, LOSSLESS)}
+KEYFRAME_INTERVAL = 15
 
 
 class VideoWriter:
@@ -57,7 +58,7 @@ class VideoWriter:
         stream.time_base = stream.codec_context.time_base = Fraction(1, 1000)
         stream.codec_context.max_b_frames = 0
         stream.codec_context.thread_count = 2
-        stream.gop_size = 15
+        stream.gop_size = KEYFRAME_INTERVAL
         # RGB lossless can be CPU-bound on noisy inputs. A faster preset
         # trades some compression efficiency for throughput without changing pixels.
         stream.options = {"preset": "ultrafast" if rgb else "veryfast",

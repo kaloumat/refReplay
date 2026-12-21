@@ -1,3 +1,25 @@
+# Verification — Hardware Check
+
+All 66 tests and the runtime diagnostics script passed on Linux with Qt
+offscreen. The check ran all four encoders with two connected demo inputs.
+Tests also cover a pair of different input rates, saved file sizes, the disk
+reserve, unavailable formats, stalled inputs, cancellation, shutdown and
+keeping the existing session and settings intact.
+
+As a separate check, a one-second sample of a single 1280 × 720 demo angle
+at 30 fps with Gaussian noise (standard deviation 6) gave the following
+estimates. The last column extrapolates the longer three-second sample
+from the FLV verification below using decimal GB.
+
+| Format | Hardware Check | Three-second sample |
+| --- | ---: | ---: |
+| JPEG quality 92 | 26.77 GB/h | 26.77 GB/h |
+| H.264 CRF 17 | 17.33 GB/h | 16.97 GB/h |
+| H.264 RGB lossless | 206.52 GB/h | 206.53 GB/h |
+
+These are synthetic comparisons. Physical cameras, sustained throughput
+and native Windows performance have not been verified.
+
 # Verification — replay delay and WebP resolution
 
 All 56 tests passed with Qt offscreen on Linux. Tests cover the optional

@@ -132,6 +132,35 @@ until the delay fills. **LIVE** (**L**) skips to the latest frame and
 the entire recorded range is available for seeking and export. Stopping while
 following with a delay pauses at the review point. Press Play to watch the tail.
 
+## Hardware Check
+
+Before recording, connect the cameras and choose **Recording location…** on
+the drive you plan to use. Open **Hardware Check** next to **Settings** and
+select **Run check**. Include typical action in both views while it samples
+the previews. If no cameras are connected, **Run demo check** uses one or
+two synthetic inputs according to your input selection.
+
+The check tests all four formats on the same frames, with your saved WebP
+resolution and quality. Both angles write concurrently to temporary tracks
+in the recording folder. The check verifies playback and removes the test
+files when it finishes or you cancel. It is unavailable during recording
+and export.
+
+- **Total / h** estimates storage for one hour at the measured input rates.
+  With two cameras the table also shows each angle separately. **Time left**
+  uses the free space on the selected drive, leaving 200 MiB in reserve.
+- **Time used** compares encoding and writing time to the duration of the
+  sampled footage, using the busier angle. Formats above 80% or with a
+  recording or playback error are excluded from the recommendation.
+- The check favors formats that fit an hour on the drive, then full input
+  resolution, then the smallest estimated size. **Use recommendation**
+  saves only the format for future recordings. **Close** leaves settings
+  unchanged. You can also choose any format in **Settings**.
+
+These are short estimates. Motion, camera noise, lighting, replay and other
+applications affect the results. Demo footage compresses especially well.
+Run the check with the actual cameras at the venue and allow extra space.
+
 ## Fullscreen replay picture
 
 Choose **Fullscreen [F11]** above the main replay picture, press **F11**, or
