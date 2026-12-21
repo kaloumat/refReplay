@@ -16,6 +16,8 @@ VIAddVersionKey /LANG=1033 "ProductName" "Tatami Replay"
 VIAddVersionKey /LANG=1033 "FileDescription" "Tatami Replay Windows x64 setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "2026 Tatami Replay contributors"
+!define MUI_ICON "${ICON_FILE}"
+!define MUI_UNICON "${ICON_FILE}"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\TatamiReplay.exe"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED

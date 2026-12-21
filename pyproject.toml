@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "judo-referee-replay"
-version = "0.6.0"
+version = "0.6.1"
 description = "Dual-camera judo recording, referee replay, clip creation and export"
 requires-python = ">=3.10"
 dependencies = ["PySide6>=6.8,<7", "opencv-python-headless>=4.10,<6", "numpy>=1.26,<3"]
@@ -17,6 +17,9 @@ judo-replay = "judo_replay.app:main"
 
 [tool.setuptools.packages.find]
 include = ["judo_replay*"]
+
+[tool.setuptools.package-data]
+judo_replay = ["tatami-replay.ico"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

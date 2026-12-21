@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Tatami Replay</title>
+  <defs>
+    <linearGradient id="slate" x1="0" y1="0" x2="0.6" y2="1">
+      <stop stop-color="#234357"/>
+      <stop offset="1" stop-color="#09141f"/>
+    </linearGradient>
+    <linearGradient id="mint" gradientUnits="userSpaceOnUse" x1="40" y1="60" x2="206" y2="200">
+      <stop stop-color="#82ffcf"/>
+      <stop offset="1" stop-color="#21c9ae"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="248" height="248" rx="56" fill="url(#slate)" stroke="#375569" stroke-width="4"/>
+  <path d="M62 170 A78 78 0 1 0 76 70" fill="none" stroke="url(#mint)" stroke-width="23" stroke-linecap="round"/>
+  <path d="M46 96 L59 39 Q60 35 63 38 L96 76 Q99 79 95 81 L49 100 Q45 101 46 96" fill="url(#mint)"/>
+  <circle cx="50" cy="134" r="13" fill="#ff6479"/>
+  <path d="M105 94 Q105 84 114 89 L173 123 Q181 128 173 133 L114 167 Q105 172 105 162 Z" fill="#f3fffb"/>
+</svg>

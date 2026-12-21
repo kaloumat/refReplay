@@ -5,8 +5,8 @@ import sys
 import time
 import cv2
 import numpy as np
-from PySide6.QtCore import QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QIcon, QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDialog,
     QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QProgressBar, QPushButton, QSizePolicy, QSlider, QSpinBox, QSplitter,
@@ -166,6 +166,7 @@ class VideoView(QLabel):
 class MainWindow(QMainWindow):
     def __init__(self, recording_root, settings=None):
         super().__init__()
+        QApplication.setWindowIcon(QIcon(str(Path(__file__).with_name("tatami-replay.ico"))))
         self.setWindowTitle("Tatami Replay · Judo referee workstation")
         self.resize(1440,960)
         self.setMinimumSize(1100,860)
@@ -212,6 +213,9 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(20,16,20,12)
         layout.setSpacing(10)
         row = QHBoxLayout()
+        logo = QLabel()
+        logo.setPixmap(self.windowIcon().pixmap(QSize(32, 32), self.devicePixelRatioF()))
+        row.addWidget(logo)
         title = QLabel("TATAMI / REPLAY")
         title.setObjectName("title")
         row.addWidget(title)
@@ -1108,6 +1112,10 @@ def main():
     parser = argparse.ArgumentParser(description="Tatami Replay — dual-camera judo replay, clips and export")
     parser.add_argument("--recordings",type=Path,default=Path.home()/"JudoReplay"/"recordings")
     args = parser.parse_args()
+    if sys.platform == "win32":
+        # Give the taskbar its own application identity instead of pythonw.exe.
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("TatamiReplay.Desktop")
     app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)

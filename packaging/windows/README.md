@@ -1,6 +1,6 @@
 # Windows x64 installer build
 
-The installer bundles the Tatami Replay 0.6.0 source, CPython 3.14.10,
+The installer bundles the Tatami Replay 0.6.1 source, CPython 3.14.10,
 PySide6 Essentials/Shiboken6 6.12.0, OpenCV headless 5.0.0.93 and NumPy 2.5.4.
 All runtime archive/wheel hashes are pinned in build.py. Version 0.3.1 adds fullscreen replay while retaining the same pinned runtime.
 Use F11, the Fullscreen button, or double-click; Esc returns to the controls.
@@ -37,3 +37,14 @@ Use --reuse-bundle /path/to/previous/extracted/installer to reuse runtime files
 only after every copied file matches the prior FILES.sha256.json and the runtime
 provenance matches the pinned inputs. Application source is always taken from
 the current project. Old transient compiler files are never included.
+
+## Application icon
+
+The window, launcher, installer and uninstaller share the multi-resolution
+`judo_replay/tatami-replay.ico` file. The shortcuts inherit the launcher's
+icon. To regenerate it after editing the SVG, run the following command at
+the project root with librsvg and ImageMagick 7 installed.
+
+```sh
+rsvg-convert -w 1024 packaging/tatami-replay.svg | magick png:- -depth 8 -define icon:auto-resize=256,128,64,48,32,24,16 judo_replay/tatami-replay.ico
+```
