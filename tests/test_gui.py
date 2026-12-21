@@ -512,3 +512,83 @@ def test_original_webp_resolution_persists_and_records_both_angles(window):
         for store in reopened:
             store.close()
     assert not errors
+
+
+def test_hardware_check_on_two_connected_previews_preserves_saved_session(window, tmp_path):
+    qt, w, errors = window
+    connect_record(qt, w)
+    assert not w.hardware_button.isEnabled()
+    w.stop_recording()
+    original = w.session_path
+    frame_counts = [len(store) for store in w.stores]
+    w.hardware_button.click()
+    dialog = w.hardware_dialog
+    assert not w.record_button.isEnabled() and not w.settings_button.isEnabled()
+    dialog.run_button.click()
+    assert not dialog.apply_button.isEnabled()
+    w.toggle_recording()
+    assert not w.recording
+    wait_for(lambda: dialog.job is None, qt, timeout=25)
+    assert dialog.inputs.text().count("1280 × 720") == 2
+    assert dialog.inputs.text().count("fps") == 2
+    for cells in dialog.rows.values():
+        assert "%" in cells[1].text()
+        assert all(cell.text().endswith(("GB", "MB")) for cell in cells[2:5])
+    dialog.close_button.click()
+    assert w.hardware_dialog is None and w.record_button.isEnabled()
+    assert w.session_path == original and w.preferences == gui.RecordingPreferences()
+    assert [len(store) for store in w.stores] == frame_counts
+    assert not list(tmp_path.glob(".tatami-check-*")) and not errors
+
+
+def test_hardware_demo_applies_only_the_recommended_codec(window, monkeypatch):
+    from judo_replay import hardware_dialog
+    from judo_replay.hardware import Report, Trial
+
+    qt, w, errors = window
+    w.apply_preferences(gui.RecordingPreferences("webp", 80, 5, None))
+    runs = []
+
+    def benchmark(root, workers, count, profiles, cancel, progress):
+        assert root == w.root and not workers and count == 1
+        assert profiles[-1] == w.preferences.recording_format
+        runs.append(True)
+        load = .90 if len(runs) == 2 else .5
+        return Report((((1280, 720), 30, True),), (
+            Trial("h264", (2.5e9,), load), Trial("webp", error="Cannot decode")), 2e9)
+
+    monkeypatch.setattr(hardware_dialog, "run_check", benchmark)
+    w.hardware_button.click()
+    dialog = w.hardware_dialog
+    assert "demo" in dialog.run_button.text()
+    for attempt in range(3):
+        dialog.run_button.click()
+        wait_for(lambda: dialog.job is None, qt)
+        assert gui.RecordingPreferences.load(w.settings).codec == "webp"
+        assert "Cannot decode" in dialog.detail.text()
+        if attempt == 1:
+            assert not dialog.apply_button.isEnabled() and dialog.recommended is None
+            assert "No format" in dialog.status.text()
+        else:
+            assert "2.50 GB per hour" in dialog.status.text()
+            assert "Less than an hour" in dialog.detail.text()
+            assert dialog.rows["h264"][-1].text() == "48 min"
+    dialog.apply_button.click()
+    assert w.hardware_dialog is None and not errors
+    assert gui.RecordingPreferences.load(w.settings) == w.preferences == gui.RecordingPreferences("h264", 80, 5, None)
+
+
+@pytest.mark.parametrize("shutdown", [False, True])
+def test_cancel_hardware_demo_and_wait_for_cleanup(window, tmp_path, shutdown):
+    qt, w, errors = window
+    w.hardware_button.click()
+    dialog = w.hardware_dialog
+    dialog.run_button.click()
+    job = dialog.job
+    if shutdown:
+        w.close()
+    else:
+        dialog.close_button.click()
+    wait_for(lambda: w.hardware_dialog is None and (not shutdown or not w.isVisible()), qt)
+    assert job.done.is_set() and not list(tmp_path.glob(".tatami-check-*"))
+    assert w.preferences == gui.RecordingPreferences() and not errors
