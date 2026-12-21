@@ -1,3 +1,28 @@
+# Verification — full-resolution FLV recording
+
+The Linux offscreen suite passed all 46 tests with Python 3.12.14,
+PyAV 17.1.0, OpenCV 5.1.0 and NumPy 2.5.5. The runtime diagnostics script
+also passed on Linux.
+
+- Both H.264 modes support two demo cameras, instant review, angle switching,
+  export during capture and reopening saved sessions. Tests check random
+  seeks across keyframes, variable acquisition times and a truncated tail.
+- Lossless RGB was compared pixel for pixel with synthetic input, including
+  random colors and odd frame dimensions.
+- Independent FFprobe decoding counted all 90 frames of each 1280 × 720
+  test video. The following sizes are for one angle, 30 fps, three seconds.
+  The noisy sample adds independent Gaussian noise (standard deviation 6
+  on the 0–255 scale) to each channel of the same demo sequence.
+
+| Test scene | JPEG quality 92 | H.264 CRF 17 | H.264 RGB lossless |
+| --- | ---: | ---: | ---: |
+| Synthetic demo | 4.40 MB | 0.12 MB | 0.68 MB |
+| Demo with added noise | 22.31 MB | 14.14 MB | 172.11 MB |
+
+The results do not predict disk usage at an event. Test both cameras at the
+venue. Physical inputs, native Windows execution and sustained recording
+have not been verified.
+
 # Verification — version 0.3.0
 
 Validated on 2 November 2026 in a Linux container with Python 3.12,

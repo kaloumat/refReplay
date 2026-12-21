@@ -1,8 +1,11 @@
 # Windows x64 installer build
 
 The installer bundles the Tatami Replay 0.3.1 source, CPython 3.14.10,
-PySide6 Essentials/Shiboken6 6.12.0, OpenCV headless 5.0.0.93 and NumPy 2.5.4.
-All runtime archive/wheel hashes are pinned in build.py. Version 0.3.1 adds fullscreen replay while retaining the same pinned runtime.
+PySide6 Essentials/Shiboken6 6.12.0, OpenCV headless 5.0.0.93, PyAV 17.1.0
+and NumPy 2.5.4. All runtime archive/wheel hashes are pinned in build.py.
+Older runtime bundles without PyAV cannot be reused. Before distributing
+a bundle, review the license and corresponding source requirements of its
+FFmpeg and x264 binaries as well as Qt. See THIRD-PARTY.txt.
 Use F11, the Fullscreen button, or double-click; Esc returns to the controls.
 
 Build host prerequisites: Python 3.11+, pip, pefile, and NSIS 3.11+.
@@ -31,7 +34,8 @@ user-selected recording folder (by default ~/JudoReplay/recordings).
 
 The setup is unsigned. Native Windows installation, startup, camera operation
 and long recordings must be validated on the target machine. Run the installed
-Runtime diagnostics shortcut to check Qt and synthetic clip export first.
+Runtime diagnostics shortcut to check Qt, both H.264 recording modes and
+synthetic clip export first.
 
 Use --reuse-bundle /path/to/previous/extracted/installer to reuse runtime files
 only after every copied file matches the prior FILES.sha256.json and the runtime

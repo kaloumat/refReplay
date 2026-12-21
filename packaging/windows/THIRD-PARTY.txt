@@ -19,6 +19,13 @@ https://pypi.org/project/opencv-python-headless/5.0.0.93/
 https://github.com/opencv/opencv-python
 All supplied third-party and video codec notices are retained.
 
+PyAV 17.1.0 (BSD-3-Clause): https://pypi.org/project/av/17.1.0/
+https://github.com/PyAV-Org/PyAV/tree/v17.1.0
+The wheel includes FFmpeg and x264 libraries with separate licensing terms.
+https://ffmpeg.org/legal.html
+https://www.videolan.org/developers/x264.html
+See runtime/Lib/site-packages/av-17.1.0.dist-info/licenses/ for PyAV notices.
+
 NumPy 2.5.4: https://pypi.org/project/numpy/2.5.4/
 https://github.com/numpy/numpy/tree/v2.5.4
 All supplied license documents are retained.

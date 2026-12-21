@@ -15,7 +15,7 @@ Close the app before installing or uninstalling.
 Try Demo angle 1 and Demo angle 2 first. If startup fails, check:
 %LOCALAPPDATA%\TatamiReplay\logs\startup.log
 The Start menu Runtime diagnostics shortcut checks Qt, synthetic two-camera
-storage, MP4 and AVI export. It does not access cameras. Its report is saved to:
+storage, H.264 FLV recording, MP4 and AVI export. It does not access cameras. Its report is saved to:
 %LOCALAPPDATA%\TatamiReplay\diagnostics.json
 
 Version 0.3.1 adds fullscreen replay. Use the Fullscreen button, F11, or

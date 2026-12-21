@@ -1,6 +1,7 @@
 """Background constant-frame-rate video export with a stable per-track snapshot."""
 from bisect import bisect_left
 from dataclasses import asdict, dataclass
+from functools import partial
 import json
 import math
 import os
@@ -10,6 +11,8 @@ import threading
 import uuid
 import cv2
 import numpy as np
+
+from .video import VideoReader
 
 
 class ExportCancelled(Exception):
@@ -22,11 +25,12 @@ class TrackSnapshot:
     times: tuple
     entries: tuple
     angle: int
+    avc_config: bytes | None = None
 
     @classmethod
     def capture(cls, store, angle):
         times, entries = store.snapshot()
-        return cls(store.path, times, entries, angle)
+        return cls(store.path, times, entries, angle, store.avc_config)
 
 
 def nearest(times, stamp):
@@ -126,7 +130,13 @@ class ExportJob(threading.Thread):
                 count = max(1, math.ceil((end-start)*self.fps-1e-9))
                 writer = None
                 with track.path.open("rb") as source:
-                    first = read_frame(source, track.entries, nearest(track.times,start))
+                    if track.avc_config is not None:
+                        read = VideoReader(source, track.entries, track.avc_config).read
+                    else:
+                        read = partial(read_frame, source, track.entries)
+
+                    cached_index = nearest(track.times, start)
+                    first = read(cached_index)
                     height,width = first.shape[:2]
                     size = (width+width%2, height+height%2)
                     try:
@@ -134,12 +144,12 @@ class ExportJob(threading.Thread):
                         writer = cv2.VideoWriter(str(temp), fourcc, self.fps, size)
                         if not writer.isOpened():
                             raise OSError(f"Cannot open {self.container.upper()} encoder. Try AVI / MJPEG or check output permissions.")
-                        cached_index, cached_frame = None, None
+                        cached_frame = fit_frame(first, size)
                         for i, stamp in enumerate(sample_times(start,end,self.fps)):
                             self.check_cancel()
                             index = nearest(track.times,stamp)
                             if index != cached_index:
-                                cached_frame = fit_frame(read_frame(source,track.entries,index),size)
+                                cached_frame = fit_frame(read(index), size)
                                 cached_index = index
                             writer.write(cached_frame)
                             self.progress = round(90*(n+(i+1)/count)/len(self.tracks))
