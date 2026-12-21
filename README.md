@@ -1,4 +1,4 @@
-# Tatami Replay 0.7.0
+# Tatami Replay 0.8.0
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -88,12 +88,12 @@ and waits for background work to finish.
 Open **Settings** before starting a recording. The choice is saved for your
 user account, applies to both angles and is locked while recording.
 
-| Recording format | Stored image | Replay when recording starts |
+| Recording format | Stored image | Default replay |
 | --- | --- | --- |
 | JPEG · Original (default) | Full input resolution, quality 92 | Latest recorded frame |
 | FLV · H.264 high quality | Full resolution, lossy H.264 at CRF 17 | Latest recorded frame |
 | FLV · H.264 RGB lossless | Exact captured BGR pixels, CRF 0 | Latest recorded frame |
-| WebP · Compact | Long side up to 640 px, quality 1–100 (default 35) | Latest recorded frame, optional delay of 1–30 s |
+| WebP · Compact | Long side up to 640 px, quality 1–100 (default 35) | Latest recorded frame |
 
 For smaller recordings without downscaling, try **FLV · H.264 high quality**.
 The encoder can reuse detail from earlier frames. Fine detail and color can
@@ -115,11 +115,13 @@ especially when zoomed. Encoding can take more CPU time. Test both cameras
 and check their measured frame rates before an event. WebP requires OpenCV
 with WebP read and write support.
 
-No delay is added by default. The former 2 s WebP default resets to Off on
-upgrade. To keep a 2 s delay, select it again in Settings and save.
+**Optional replay delay** is available for every format and input. Choose
+**Off** (default) or 1–30 seconds. Both angles share the same delay so
+switching cameras keeps you at the same moment. Your choice persists when
+you change formats. On upgrade, an active manual WebP delay is retained.
 
-An optional WebP replay delay affects only automatic follow. The picture
-holds at the first frame until the delay fills. **LIVE** (**L**) skips to the latest frame and
+Delay affects only automatic follow. The picture holds at the first frame
+until the delay fills. **LIVE** (**L**) skips to the latest frame and
 **Delay** (**D**) resumes delayed follow. The live monitors stay current and
 the entire recorded range is available for seeking and export. Stopping while
 following with a delay pauses at the review point. Press Play to watch the tail.
@@ -238,7 +240,7 @@ disk bandwidth; test your target setup before an event.
 | Shift + Left / Right | Back / forward five seconds |
 | Home / End | First / last frame of selected angle |
 | L | Follow the latest recorded frame |
-| D | Restore the configured delay during compact recording |
+| D | Restore the configured delay during recording |
 | 1 / 2 | Switch recorded angle at the same replay time |
 | I / O | Set clip In / Out at the current session time |
 | C | Create centered clip with the selected total Length |

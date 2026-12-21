@@ -436,3 +436,37 @@ def test_flv_record_switch_and_export_without_added_delay(window, tmp_path, monk
     w.review_clip()
     assert w.transport.position == w.book.clips[0].start
     assert not errors
+
+
+@pytest.mark.parametrize("codec", ["jpeg", "h264", "h264rgb", "webp"])
+def test_shared_replay_delay_for_all_recording_formats(window, codec):
+    from PySide6.QtCore import QTimer
+
+    qt, w, errors = window
+    # Before upgrading, a saved manual WebP delay had no effect on JPEG.
+    w.settings.setValue("recording/codec", "jpeg")
+    w.settings.setValue("recording/manualWebpDelay", 5)
+    assert gui.RecordingPreferences.load(w.settings).delay == 0
+
+    def choose_delay():
+        dialog = qt.activeModalWidget()
+        dialog.codec.setCurrentIndex(dialog.codec.findData(codec))
+        if dialog.delay.isVisible():
+            dialog.delay.setValue(1)
+        dialog.accept()
+
+    QTimer.singleShot(0, choose_delay)
+    w.settings_button.click()
+    saved = gui.RecordingPreferences.load(w.settings)
+    assert saved.codec == codec and saved.delay == 1
+    connect_record(qt, w)
+    wait_for(lambda: w.transport.position > .1, qt)
+    assert w.transport.live_delay == 1 and w.delay_button.isVisible()
+    w.select_angle(1)
+    assert w.transport.live and w.transport.live_delay == 1
+    w.live_button.click()
+    assert w.transport.live_delay == 0
+    w.delay_button.click()
+    assert w.transport.live_delay == 1
+    w.stop_recording()
+    assert not w.transport.live and not errors
