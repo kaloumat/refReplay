@@ -218,6 +218,7 @@ def test_settings_and_compact_recording(window, tmp_path, monkeypatch):
         dialog = qt.activeModalWidget()
         dialog.codec.setCurrentIndex(dialog.codec.findData("webp"))
         dialog.quality.setValue(30)
+        dialog.delay.setValue(2)
         dialog.accept()
 
     QTimer.singleShot(0, choose_webp)
@@ -376,3 +377,18 @@ def test_application_icon_has_small_and_large_sizes(window):
         image = w.windowIcon().pixmap(side, side).toImage()
         assert not image.isNull() and image.hasAlphaChannel()
         assert image.pixelColor(side // 2, side // 2).alpha() == 255
+
+
+def test_webp_follows_live_by_default_and_migrates_old_delay(window):
+    qt, w, errors = window
+    settings = w.settings
+    settings.setValue("recording/codec", "webp")
+    assert gui.RecordingPreferences.load(settings).delay == 0
+    settings.setValue("recording/webpDelay", 4)
+    assert gui.RecordingPreferences.load(settings).delay == 4
+    settings.setValue("recording/webpDelay", 2)
+    w.preferences = gui.RecordingPreferences.load(settings)
+    assert w.preferences.delay == 0
+    connect_record(qt, w)
+    assert w.transport.live and w.transport.live_delay == 0
+    assert not w.delay_button.isVisible() and not errors

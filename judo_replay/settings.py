@@ -11,7 +11,7 @@ from .capture import JPEG, WEBP
 class RecordingPreferences:
     codec: str = JPEG.codec
     webp_quality: int = WEBP.quality
-    webp_delay: int = 2
+    webp_delay: int = 0
 
     @property
     def recording_format(self):
@@ -30,15 +30,19 @@ class RecordingPreferences:
                 return default
             return value if low <= value <= high else default
 
+        # Earlier versions saved 2 s even if the user never touched the control.
+        # Keep other legacy delays, and distinguish an explicit 2 s going forward.
+        legacy = number("recording/webpDelay", 0, 0, 30)
+        delay = number("recording/manualWebpDelay", 0 if legacy == 2 else legacy, 0, 30)
         codec = settings.value("recording/codec")
         return cls(WEBP.codec if codec == WEBP.codec else JPEG.codec,
                    number("recording/webpQuality", cls.webp_quality, 1, 100),
-                   number("recording/webpDelay", cls.webp_delay, 0, 30))
+                   delay)
 
     def save(self, settings):
         settings.setValue("recording/codec", self.codec)
         settings.setValue("recording/webpQuality", self.webp_quality)
-        settings.setValue("recording/webpDelay", self.webp_delay)
+        settings.setValue("recording/manualWebpDelay", self.webp_delay)
         settings.sync()
 
 
@@ -71,7 +75,7 @@ class SettingsDialog(QDialog):
         self.delay.setValue(preferences.webp_delay)
         self.delay.setSuffix(" s")
         self.delay.setSpecialValueText("Off")
-        form.addRow("Default replay delay", self.delay)
+        form.addRow("Optional replay delay", self.delay)
         layout.addWidget(self.compact)
         note = QLabel("Applies to both angles on the next recording.\nLive monitors and export settings stay unchanged.")
         note.setObjectName("muted")
@@ -89,7 +93,7 @@ class SettingsDialog(QDialog):
         self.compact.setVisible(compact)
         self.description.setText(
             f"Up to {WEBP.max_edge} px on the long side. Uses less disk space and more CPU. "
-            "Press L to skip the delay or D to restore it." if compact else
+            "Replay follows the latest frame unless you set a delay." if compact else
             f"Full camera resolution at quality {JPEG.quality}. Instant replay with higher disk usage.")
         self.adjustSize()
 
