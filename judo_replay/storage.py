@@ -1,4 +1,4 @@
-"""Append-only JPEG tracks, readable during recording; v1 session compatibility."""
+"""Append-only encoded image tracks, readable during recording; v1 session compatibility."""
 from bisect import bisect_right
 from datetime import datetime, timezone
 import json
@@ -57,20 +57,20 @@ class FrameStore:
             self._times.append(timestamp)
             offset = start + length
 
-    def append(self, jpeg: bytes, timestamp: float):
+    def append(self, image: bytes, timestamp: float):
         with self._lock:
             if self._writer is None:
                 raise RuntimeError("Recording is closed.")
             if (not math.isfinite(timestamp) or timestamp < 0
                     or (self._times and timestamp < self._times[-1])):
                 raise ValueError("Frame timestamps must be finite and nondecreasing.")
-            if not 0 < len(jpeg) <= MAX_FRAME_BYTES:
+            if not 0 < len(image) <= MAX_FRAME_BYTES:
                 raise ValueError("Invalid encoded frame size.")
             offset = self._writer.tell()
-            payload = HEADER.pack(timestamp, len(jpeg)) + jpeg
+            payload = HEADER.pack(timestamp, len(image)) + image
             if self._writer.write(payload) != len(payload):
                 raise OSError("Incomplete frame write; recording stopped.")
-            self._entries.append((offset + HEADER.size, len(jpeg)))
+            self._entries.append((offset + HEADER.size, len(image)))
             self._times.append(timestamp)
 
     def __len__(self):
@@ -103,7 +103,7 @@ class FrameStore:
             return data
 
     def snapshot(self):
-        """Stable read-only index for an exporter; no JPEGs copied into RAM."""
+        """Stable read-only index for an exporter; no images copied into RAM."""
         with self._lock:
             return tuple(self._times), tuple(self._entries)
 
@@ -125,7 +125,7 @@ class FrameStore:
                 self._reader.close()
 
 
-def create_session_tracks(root, sources):
+def create_session_tracks(root, sources, *, recording=None):
     if not 1 <= len(sources) <= 2:
         raise ValueError("A session needs one or two cameras.")
     now = datetime.now(timezone.utc)
@@ -135,6 +135,9 @@ def create_session_tracks(root, sources):
                 "clock": "seconds since recording start; monotonic acquisition timestamps",
                 "tracks": [{"id": f"camera-{i}", "name": f"Angle {i}", "source": source,
                             "file": f"camera-{i}.jfr"} for i, source in enumerate(sources, 1)]}
+    if recording is not None:
+        # Informational only: existing v1 readers auto-detect each image.
+        manifest["recording"] = recording
     stores = []
     try:
         for track in manifest["tracks"]:

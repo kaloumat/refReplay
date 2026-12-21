@@ -6,15 +6,17 @@ class Transport:
         self.index = 0
         self.position = 0.
         self.live = True
+        self.live_delay = 0.
         self.playing = False
         self.speed = 1.
         self._anchor_wall = self._anchor_media = 0.
 
-    def attach(self, store, live=False, tracks=None):
+    def attach(self, store, live=False, tracks=None, live_delay=0.):
         self.store, self.index = store, 0
         self.tracks = list(tracks) if tracks is not None else [store]
         self.position = store.timestamp(0) if len(store) else 0.
         self.live, self.playing = live, False
+        self.live_delay = live_delay
 
     def bounds(self):
         available = [s for s in self.tracks if len(s)]
@@ -45,14 +47,13 @@ class Transport:
         self.position = max(bounds[0], min(position, bounds[1]))
         self._map_position()
 
-    def step_live_to_latest(self):
-        bounds = self.bounds()
+    def _follow_live(self, bounds):
         if self.live and bounds is not None:
-            self.position = bounds[1]
+            self.position = max(bounds[0], bounds[1] - self.live_delay)
             self._map_position()
 
     def step(self, delta):
-        self.step_live_to_latest()
+        self._follow_live(self.bounds())
         self.seek(self.index + delta)
 
     def pause(self, now):
@@ -60,9 +61,10 @@ class Transport:
         self.live = self.playing = False
 
     def play(self, now):
-        if self.bounds() is None:
+        bounds = self.bounds()
+        if bounds is None:
             return
-        self.step_live_to_latest()
+        self._follow_live(bounds)
         self.live, self.playing = False, True
         self._anchor_wall, self._anchor_media = now, self.position
 
@@ -71,8 +73,7 @@ class Transport:
         if bounds is None:
             return 0
         if self.live:
-            self.position = bounds[1]
-            self._map_position()
+            self._follow_live(bounds)
         elif self.playing:
             target = self._anchor_media + (now-self._anchor_wall)*self.speed
             self.position = max(bounds[0], min(target, bounds[1]))

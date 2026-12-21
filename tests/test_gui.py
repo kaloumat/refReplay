@@ -23,7 +23,8 @@ def window(tmp_path,monkeypatch):
     qt=QApplication.instance() or QApplication([])
     qt.setStyle('Fusion');qt.setStyleSheet(gui.STYLE)
     monkeypatch.setattr(gui,'discover_cameras',lambda:[])
-    w=gui.MainWindow(tmp_path)
+    settings=gui.QSettings(str(tmp_path/"settings.ini"),gui.QSettings.Format.IniFormat)
+    w=gui.MainWindow(tmp_path,settings)
     errors=[]
     monkeypatch.setattr(w,'report',errors.append)
     w.show()
@@ -202,4 +203,67 @@ def test_closing_fullscreen_stops_recording_and_leaves_no_orphan_window(window):
     w.close()
     wait_for(lambda:not w.workers and not w.isVisible(),qt)
     assert not w.recording and w._fullscreen_page is None
+    assert not errors
+
+
+def test_settings_and_compact_recording(window, tmp_path, monkeypatch):
+    import json
+    from PySide6.QtCore import Qt, QTimer
+    from judo_replay.settings import RecordingPreferences
+
+    qt, w, errors = window
+    assert w.preferences.codec == "jpeg" and w.preferences.delay == 0
+
+    def choose_webp():
+        dialog = qt.activeModalWidget()
+        dialog.codec.setCurrentIndex(dialog.codec.findData("webp"))
+        dialog.quality.setValue(30)
+        dialog.accept()
+
+    QTimer.singleShot(0, choose_webp)
+    w.settings_button.click()
+    saved = gui.QSettings(w.settings.fileName(), gui.QSettings.Format.IniFormat)
+    assert RecordingPreferences.load(saved) == w.preferences == RecordingPreferences("webp", 30, 2)
+
+    def cancel():
+        dialog = qt.activeModalWidget()
+        dialog.delay.setValue(0)
+        dialog.reject()
+
+    QTimer.singleShot(0, cancel)
+    w.settings_button.click()
+    assert w.preferences.delay == 2
+
+    connect_record(qt, w)
+    assert not w.settings_button.isEnabled() and w.delay_button.isVisible()
+    directory = w.session_path
+    manifest = json.loads((directory / 'session.json').read_text())
+    assert manifest["recording"] == {"codec": "webp", "quality": 30, "max_edge": 640}
+    assert all(s.read(0)[8:12] == b"WEBP" for s in w.stores)
+    assert w.transport.live_delay == 2
+    w.activateWindow()
+    w.review_view.setFocus()
+    qt.processEvents()
+    QTest.keyClick(w.review_view, Qt.Key.Key_L)
+    assert w.transport.live and w.transport.live_delay == 0
+    QTest.keyClick(w.review_view, Qt.Key.Key_D)
+    assert w.transport.live and w.transport.live_delay == 2
+    w.stop_recording()
+    assert w.settings_button.isEnabled() and not w.transport.live
+    assert w.transport.live_delay == 0
+
+    # Loading a compact session and exporting it require no preference changes.
+    monkeypatch.setattr(gui.QFileDialog, "getExistingDirectory", lambda *args: str(directory))
+    w.open_saved()
+    wait_for(lambda: w.load_job is None, qt)
+    assert w.review_view._original.size().toTuple() == (640, 360)
+    w.seek(1)
+    w.set_in()
+    w.seek(10)
+    w.set_out()
+    w.create_marked()
+    w.export_angles.setCurrentIndex(2)
+    w.export_selected()
+    wait_for(lambda: w.export_job is None, qt)
+    assert len(list(directory.glob("*.mp4"))) == 2
     assert not errors

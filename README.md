@@ -1,4 +1,4 @@
-# Tatami Replay 0.3.1
+# Tatami Replay 0.4.0
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -78,6 +78,28 @@ The failing angle is reported; complete saved frames stay available for review.
 After disconnect, the monitors explicitly label their last preview as frozen.
 Closing the app stops recording, saves pending clip ranges, cancels any export,
 and waits for background work to finish.
+
+## Recording settings
+
+Open **Settings** before starting a recording. The choice is saved for your
+user account, applies to both angles and is locked while recording.
+
+| Recording format | Stored image | Replay when recording starts |
+| --- | --- | --- |
+| JPEG · Original (default) | Full input resolution, quality 92 | Latest recorded frame |
+| WebP · Compact | Long side up to 640 px, quality 1–100 (default 35) | 2 s behind by default, configurable from 0 to 30 s |
+
+WebP keeps the aspect ratio and never enlarges a smaller input. Lower quality
+usually saves disk space. Compact recordings and exports have less detail,
+especially when zoomed. Encoding can take more CPU time. Test both cameras
+and check their measured frame rates before an event. WebP requires OpenCV
+with WebP read and write support.
+
+The replay delay affects only automatic follow. The picture holds at the first
+frame until the delay fills. **LIVE** (**L**) skips to the latest frame and
+**Delay** (**D**) resumes delayed follow. The live monitors stay current and
+the entire recorded range is available for seeking and export. Stopping while
+following with a delay pauses at the review point. Press Play to watch the tail.
 
 ## Fullscreen replay picture
 
@@ -183,7 +205,8 @@ disk bandwidth; test your target setup before an event.
 | Left / Right | Previous / next captured frame; pauses review |
 | Shift + Left / Right | Back / forward five seconds |
 | Home / End | First / last frame of selected angle |
-| L | Live follow |
+| L | Follow the latest recorded frame |
+| D | Restore the configured delay during compact recording |
 | 1 / 2 | Switch recorded angle at the same replay time |
 | I / O | Set clip In / Out at the current session time |
 | C | Create centered clip with the selected total Length |
@@ -197,9 +220,12 @@ Default recordings are under `~/JudoReplay/recordings/`. Each session contains
 clip is created. Keep the entire folder to reopen the recording and its clips.
 Exports are standalone MP4/AVI files; they do not require the original session.
 
-Track format remains compatible with versions 0.1 and 0.2: eight-byte magic
-`JUDORPL1`, followed by little-endian records of float64 timestamp, uint32 JPEG
-length, and JPEG bytes (quality 92 by default). Frames are written independently
+The version 1 track layout uses the eight-byte magic `JUDORPL1`, followed
+by little-endian records of float64 timestamp, uint32 payload length and
+encoded image bytes. New sessions describe the codec, quality and optional
+long-edge limit in the `recording` field of `session.json`. Replay and export
+auto-detect JPEG or WebP from each image, including older JPEG sessions
+without this field. Frames are written independently
 for precise random access while recording, without waiting for a video container
 to finalize. An incomplete final record is ignored on reopen and reported;
 complete previous frames remain readable. A clean stop flushes and fsyncs tracks.
@@ -246,10 +272,11 @@ Windows/macOS backends and event-length performance need target-machine testing.
 | Module | Responsibility |
 | --- | --- |
 | `capture.py` | Camera discovery, one worker per input, two demos, shared recording origin |
-| `storage.py` | Thread-safe JPEG logs, random access, recovery, sessions, atomic JSON |
+| `storage.py` | Thread-safe image logs, random access, recovery, sessions, atomic JSON |
 | `playback.py` | Shared session clock, nearest-frame angle switching, frame transport |
 | `clips.py` | Marked/centered clip ranges, persistence, future-footage finalization |
 | `export.py` | Independent snapshots, timestamp resampling, background export, validation |
+| `settings.py` | Recording preferences and Settings dialog |
 | `app.py` | Desktop UI, recording/replay controls, clip selection, export progress |
 
 API references: [Qt for Python](https://doc.qt.io/qtforpython-6/) and
