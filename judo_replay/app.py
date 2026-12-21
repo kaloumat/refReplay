@@ -452,7 +452,9 @@ class MainWindow(QMainWindow):
 
     def show_format(self):
         fmt = self.preferences.recording_format
-        label = f"WebP · Q{fmt.quality} · {self.preferences.delay} s delay" if fmt.max_edge else "JPEG · Original"
+        label = f"WebP · Q{fmt.quality}" if fmt.max_edge else "JPEG · Original"
+        if self.preferences.delay:
+            label += f" · {self.preferences.delay} s delay"
         self.format_label.setText(label)
         self.format_label.setToolTip("Recording format for the next session")
 

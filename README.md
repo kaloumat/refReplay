@@ -87,7 +87,7 @@ user account, applies to both angles and is locked while recording.
 | Recording format | Stored image | Replay when recording starts |
 | --- | --- | --- |
 | JPEG · Original (default) | Full input resolution, quality 92 | Latest recorded frame |
-| WebP · Compact | Long side up to 640 px, quality 1–100 (default 35) | 2 s behind by default, configurable from 0 to 30 s |
+| WebP · Compact | Long side up to 640 px, quality 1–100 (default 35) | Latest recorded frame, optional delay of 1–30 s |
 
 WebP keeps the aspect ratio and never enlarges a smaller input. Lower quality
 usually saves disk space. Compact recordings and exports have less detail,
@@ -95,7 +95,10 @@ especially when zoomed. Encoding can take more CPU time. Test both cameras
 and check their measured frame rates before an event. WebP requires OpenCV
 with WebP read and write support.
 
-The replay delay affects only automatic follow. The picture holds at the first
+No delay is added by default. The former 2 s WebP default resets to Off on
+upgrade. To keep a 2 s delay, select it again in Settings and save.
+
+An optional WebP replay delay affects only automatic follow. The picture holds at the first
 frame until the delay fills. **LIVE** (**L**) skips to the latest frame and
 **Delay** (**D**) resumes delayed follow. The live monitors stay current and
 the entire recorded range is available for seeking and export. Stopping while
