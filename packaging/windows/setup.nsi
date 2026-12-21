@@ -1,4 +1,4 @@
-Unicode true
+Target amd64-unicode
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "WinVer.nsh"

@@ -1,4 +1,4 @@
-# Tatami Replay 0.10.1
+# Tatami Replay 0.10.2
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
