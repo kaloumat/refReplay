@@ -1,0 +1,28 @@
+TATAMI REPLAY 0.3.1 - WINDOWS X64
+
+Extract the download ZIP, then run:
+TatamiReplay-0.3.1-Windows-x64-Setup.exe
+
+Python and all required dependencies are included. Installation is offline,
+for the current user, with Start menu and optional desktop shortcuts.
+Supports Windows 10 and Windows 11 on x64-compatible computers.
+
+Application files: %LOCALAPPDATA%\Programs\TatamiReplay
+Default recordings: %USERPROFILE%\JudoReplay\recordings
+Uninstalling retains recordings, exported clips, and diagnostic logs.
+Close the app before installing or uninstalling.
+
+Try Demo angle 1 and Demo angle 2 first. If startup fails, check:
+%LOCALAPPDATA%\TatamiReplay\logs\startup.log
+The Start menu Runtime diagnostics shortcut checks Qt, synthetic two-camera
+storage, MP4 and AVI export. It does not access cameras. Its report is saved to:
+%LOCALAPPDATA%\TatamiReplay\diagnostics.json
+
+Version 0.3.1 adds fullscreen replay. Use the Fullscreen button, F11, or
+double-click the replay picture. Esc returns to the controls.
+It is unsigned and has not been run on native Windows in this environment.
+Windows may display an unknown-publisher warning. Test it on the target laptop
+before using it at an event.
+
+README.md explains camera selection, replay, clip creation, and export.
+The download includes the complete source and installer build scripts.

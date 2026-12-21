@@ -1,0 +1,150 @@
+import json
+import threading
+import cv2
+import numpy as np
+import pytest
+from judo_replay.storage import FrameStore, HEADER, create_session_tracks, open_session_tracks
+from judo_replay.playback import Transport
+from judo_replay.capture import CaptureWorker, CaptureSettings
+
+
+def populated(tmp_path):
+    path,stores = create_session_tracks(tmp_path,["one","two"])
+    for t in [.01,.05,.09,.13,.17,.21,.25,.29]:
+        stores[0].append(b"first",t)
+    for t in [.025,.085,.145,.205]:
+        stores[1].append(b"second",t)
+    return path,stores
+
+
+def test_concurrent_random_access_and_reopen(tmp_path):
+    path,stores = create_session_tracks(tmp_path,["camera"])
+    s=stores[0]
+    s.append(b"initial",0)
+    errors=[]
+    def write():
+        try:
+            for i in range(1,1000):
+                s.append(str(i).encode(),i/30)
+        except Exception as e:
+            errors.append(e)
+    worker=threading.Thread(target=write)
+    worker.start()
+    while worker.is_alive():
+        assert s.read(0)==b"initial"
+        assert s.read(len(s)-1)
+    worker.join()
+    s.close()
+    loaded=open_session_tracks(path)
+    assert len(loaded[0])==1000 and not errors
+    assert loaded[0].read(999)==b"999"
+    loaded[0].close()
+
+
+@pytest.mark.parametrize("tail",[b"partial",HEADER.pack(5.,50)+b"half-image"])
+def test_partial_track_recovery(tmp_path,tail):
+    path,stores=populated(tmp_path)
+    for s in stores:s.close()
+    with (path/'camera-2.jfr').open('ab') as f:f.write(tail)
+    loaded=open_session_tracks(path)
+    assert [len(s) for s in loaded]==[8,4]
+    assert not loaded[0].recovered_tail and loaded[1].recovered_tail
+    for s in loaded:s.close()
+
+
+def test_timestamp_and_writer_guards(tmp_path):
+    s=FrameStore(tmp_path/'test.jfr',True)
+    s.append(b"frame",1)
+    for t in [-1,.5,float('nan'),float('inf')]:
+        with pytest.raises(ValueError):s.append(b"x",t)
+    s.finish()
+    assert s.read(0)==b"frame"
+    with pytest.raises(RuntimeError):s.append(b"x",2)
+    s.close()
+
+
+@pytest.mark.parametrize('filename',['../outside.jfr','camera-1.jfr'])
+def test_manifest_guards(tmp_path,filename):
+    path,stores=populated(tmp_path)
+    for s in stores:s.close()
+    p=path/'session.json'
+    data=json.loads(p.read_text())
+    data['tracks'][1]['file']=filename
+    p.write_text(json.dumps(data))
+    with pytest.raises(ValueError):open_session_tracks(path)
+
+
+def test_angle_switching_clock_playback_and_boundaries(tmp_path):
+    _,stores=populated(tmp_path)
+    try:
+        tr=Transport()
+        tr.attach(stores[0],tracks=stores)
+        tr.seek(3)
+        for _ in range(50):
+            tr.switch_store(stores[1],10)
+            assert tr.position==.13 and tr.index==2
+            tr.switch_store(stores[0],10)
+            assert tr.position==.13 and tr.index==3
+        tr.play(20)
+        tr.switch_store(stores[1],20.04)
+        assert tr.playing and tr.position==pytest.approx(.17)
+        tr.tick(20.08)
+        assert tr.playing  # second angle ends sooner than whole session
+        tr.tick(21)
+        assert tr.position==.29 and not tr.playing
+        tr.speed=-1
+        tr.play(30)
+        tr.tick(31)
+        assert tr.position==.01 and not tr.playing
+        tr.step(-100)
+        assert tr.index==0
+        tr.step(100)
+        assert tr.index==3
+        tr.live=True
+        tr.switch_store(stores[0],40)
+        assert tr.position==.29
+    finally:
+        for s in stores:s.close()
+
+
+def test_frame_step_with_duplicate_timestamps_is_exact(tmp_path):
+    s=FrameStore(tmp_path/'test.jfr',True)
+    for _ in range(3):s.append(b"frame",0)
+    tr=Transport();tr.attach(s)
+    tr.seek(0);tr.step(1)
+    assert tr.tick(10)==1
+    s.close()
+
+
+def test_demo_capture_stops_and_saves(tmp_path):
+    import time
+    path,stores=create_session_tracks(tmp_path,['demo','demo2'])
+    workers=[CaptureWorker('demo'),CaptureWorker('demo-2',CaptureSettings(fps=17))]
+    try:
+        for w in workers:w.start()
+        for w in workers:assert w.ready.wait(5)
+        origin=time.monotonic()+.15
+        for w,s in zip(workers,stores):w.start_recording(s,origin)
+        deadline=time.monotonic()+5
+        while min(len(s) for s in stores)<5 and time.monotonic()<deadline:time.sleep(.01)
+        for w in workers:w.stop_recording()
+        assert all(len(s)>=5 and 0<=s.timestamp(0)<.2 for s in stores)
+        assert workers[0]._origin==workers[1]._origin
+        assert cv2.imdecode(np.frombuffer(stores[0].read(0),np.uint8),cv2.IMREAD_COLOR).shape==(720,1280,3)
+    finally:
+        for w in workers:w.stop_event.set()
+        for w in workers:w.join(5)
+        for s in stores:s.close()
+    assert all(w.error is None for w in workers)
+
+
+def test_low_disk_stops_capture(tmp_path):
+    _,stores=create_session_tracks(tmp_path,['demo'])
+    w=CaptureWorker('demo',CaptureSettings(minimum_free_bytes=10**30))
+    try:
+        w.start();assert w.ready.wait(5)
+        w.start_recording(stores[0])
+        assert w.finished.wait(5)
+        assert 'free' in w.error
+    finally:
+        w.stop_event.set();w.join(5);stores[0].close()

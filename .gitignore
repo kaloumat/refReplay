@@ -1,32 +1,8 @@
-# Local configuration and signing material
-.env
-.env.*
-!.env.example
-!.env.sample
-*.pfx
-*.p12
-*.key
-*.pem
-
-# Workstation files
-.DS_Store
-Thumbs.db
-Desktop.ini
-.vs/
-*.user
-*.suo
-*.log
-
-# Dependencies and generated output
-node_modules/
-.venv/
 __pycache__/
-dist/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+recordings/
 build/
-artifacts/
-
-# Windows release packages
-*.msi
-*Setup.exe
-*Installer.exe
-*Installer.zip
+dist/

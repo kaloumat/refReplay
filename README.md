@@ -1,0 +1,261 @@
+# Tatami Replay 0.3.1
+
+A Python desktop workstation for judo referee replay. Record one or two camera
+angles, review while capture continues, create clips, and export standalone videos.
+Everything runs locally. This is the source project, not a bundled installer.
+
+## Install and run
+
+Requires Python 3.10+ and a Windows, macOS, or Linux desktop.
+
+```sh
+python -m venv .venv
+```
+
+Activate on Windows:
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+Or on macOS/Linux:
+
+```sh
+source .venv/bin/activate
+```
+
+From the project folder:
+
+```sh
+python -m pip install -e .
+python -m judo_replay
+```
+
+The installed `judo-replay` command also starts the app. Optionally set the
+recording location at launch:
+
+```sh
+python -m judo_replay --recordings /path/to/recordings
+```
+
+If Linux reports missing Qt runtime libraries, install your distribution's
+Qt/X11 dependencies (commonly `libegl1`, `libopengl0`, `libxcb-cursor0`, and
+`libxkbcommon-x11-0` on Debian/Ubuntu).
+
+## Camera recording and replay
+
+1. Wait for the camera scan, then select **Input 1**. Optionally choose a different
+   camera for **Input 2**; leave it disabled for one-camera operation.
+2. Choose **Connect cameras**. The app probes camera indices 0–9 in the background;
+   **Add index…** adds another index to both input menus. A compatible USB HDMI
+   capture device can also appear as a camera. The same input cannot be selected
+   twice. Disconnect before changing camera selections.
+3. Check both live monitors. **Demo angle 1** and **Demo angle 2** provide synthetic
+   views of a shared moving scene when no hardware is available.
+4. Choose **Recording location…**, then **Start recording**. Both cameras record
+   against a shared monotonic clock. The app requests 1280 × 720 at 30 fps; your
+   hardware can negotiate a different mode. Actual resolution and measured frame
+   processing rates appear below the monitors.
+5. Drag the timeline, jump backward, pause, play, or step frames. Recording
+   continues independently of review. Speeds include reverse, slow motion, and 2×.
+6. Switch **Angle** (keys **1 / 2**) without changing the replay time or playback
+   state. The nearest captured timestamp is selected. The GUI displays the actual
+   selected frame timestamp and its offset from session time. Repeated switching
+   does not accumulate rounding drift.
+7. **LIVE** follows the latest session time. The small camera monitors always
+   show the current inputs independently of recorded review.
+8. **Stop recording** finalizes both tracks and retains their footage for replay.
+   The live monitors continue. **Open saved session…** opens a folder containing
+   `session.json`, including recordings from versions 0.1 and 0.2.
+
+The slider and frame buttons act on the selected angle's captured frames.
+Different camera rates and frame counts are supported. If an angle has no
+frames, the review says so; outside its recorded range, the nearest boundary
+frame is shown with a warning. Playback can continue to the longer track's end.
+
+If either camera fails, both recordings stop and the camera pair disconnects.
+The failing angle is reported; complete saved frames stay available for review.
+After disconnect, the monitors explicitly label their last preview as frozen.
+Closing the app stops recording, saves pending clip ranges, cancels any export,
+and waits for background work to finish.
+
+## Fullscreen replay picture
+
+Choose **Fullscreen [F11]** above the main replay picture, press **F11**, or
+**double-click the replay picture**. The video fills the screen with its original
+aspect ratio; unused space is black. Camera monitors and other controls are hidden.
+Press **Esc**, **F11**, or double-click again to return to the controls. Your prior
+normal or maximized window state is restored.
+
+Recording continues during fullscreen. Keyboard controls remain available:
+Space to play/pause, Left/Right for individual frames, Shift + Left/Right to jump,
+1/2 to switch angles, L for live follow, and I/O/C for clip marks/centered clips.
+The small camera monitors remain independent live previews in the normal layout;
+fullscreen applies to the main replay picture. No second application window opens.
+
+## Create clips with In and Out
+
+1. Seek to the beginning of the action and choose **Set In** (key **I**).
+2. Seek to its end and choose **Set Out** (key **O**).
+3. Optionally type a clip name, then choose **Create marked clip**.
+
+Out must be later than In. Marks use the shared session clock, so you can inspect
+another angle while setting them. Creation intersects the range with the chosen
+angle's currently recorded footage and explicitly notes any boundary trimming.
+The new clip appears in **CLIPS**. **Review** selects its original angle, sets the
+In/Out marks to that clip's range, and seeks to its beginning; press Play to
+review it. Playback still uses the session timeline, so it can continue past Out.
+
+Clip creation saves a nondestructive range rather than immediately copying video.
+The range and name are stored in `clips.json` inside the session, so clips remain
+available after reopening. The session's original recordings stay intact.
+**Delete** removes the selected saved clip definition; it leaves recordings and
+previously exported videos on disk. To change a range, set new marks and create
+a replacement clip, then delete the old definition if desired.
+
+## Create a centered short clip
+
+Set **Length** to the total duration, seek to the action, and choose
+**Centered clip** (key **C**). The replay point is the center.
+
+For example, with a 10-second length at session time 01:20, the requested range
+is 01:15–01:25: five seconds before and five seconds after that point.
+
+- Near the start of the recording, unavailable earlier footage is trimmed. The
+  window is not shifted, so the replay point remains the requested center.
+- While recording, a future Out point is kept: the clip shows **Waiting** until
+  that footage arrives, then becomes **Ready** automatically. Capture continues.
+- If you stop recording or a camera fails before that Out point, the request is
+  shortened to the last available frame with a trimming note. On reopening an
+  interrupted session, the same finalization occurs.
+- For a stopped recording, both boundaries are immediately intersected with
+  available footage. Clips with no usable range show **Unavailable** and cannot
+  be exported.
+
+Waiting clips cannot be exported prematurely. Keyboard shortcuts are disabled
+while typing names or editing numeric fields, so typing does not create clips.
+
+## Export clips
+
+1. Select a saved clip in **CLIPS**.
+2. Choose **Export angle 1**, **Export angle 2**, or **Both angles**. The initial
+   choice follows the angle used to create that clip. Both produces separate
+   videos of the same requested session range, not a combined or edited video.
+3. Choose **MP4** (MPEG-4 Part 2 / `mp4v`) or **AVI / MJPEG**, and an output frame
+   rate (default 30 fps; allowed range 1–120).
+4. Choose **Export clip…**, then select a destination folder.
+
+Export runs in a background thread with progress and cancellation. You can keep
+recording, seeking, playing, and switching angles. Opening a different session
+or starting a new recording is disabled until export finishes. Stopping the
+current recording remains available. Cancel removes the unfinished files.
+
+Exports use normal session speed regardless of the review speed setting. Frames
+are sampled by their original acquisition timestamps at a constant output rate:
+the nearest source frame is repeated or skipped as needed. Gaps retain their
+elapsed time rather than speeding up the action. Out is an exclusive sampling
+boundary; the encoded duration can differ from the chosen range by less than
+one output frame. The export does not add audio or burn in annotations.
+
+Each angle is intersected with its available captured range. If an angle lacks
+part of the requested interval, its video is shorter; the completion message
+notes trimming. If it has no overlap, the export fails without publishing a
+partial set. Missing frames inside a range appear as held nearest frames.
+
+Output names include a unique suffix and the angle number. Existing files are
+never overwritten. A companion JSON file records the requested clip range,
+effective range for each angle, frame rate, frame count, and whether it was
+trimmed. Videos are encoded to temporary files and fully decoded for validation
+before publication. If a multi-angle export fails or is cancelled, its staged
+outputs are removed. Failure to clean up a file is reported explicitly.
+
+MP4 codec availability depends on the OpenCV build on your machine. If opening
+that encoder fails, select AVI / MJPEG. Output dimensions are made even, and
+resolution changes within a recording are fitted with padding into the first
+frame's canvas. High-resolution export can compete with capture for CPU and
+disk bandwidth; test your target setup before an event.
+
+## Keyboard controls
+
+| Key | Action |
+| --- | --- |
+| Space | Pause live review, or play/pause recorded review |
+| Left / Right | Previous / next captured frame; pauses review |
+| Shift + Left / Right | Back / forward five seconds |
+| Home / End | First / last frame of selected angle |
+| L | Live follow |
+| 1 / 2 | Switch recorded angle at the same replay time |
+| I / O | Set clip In / Out at the current session time |
+| C | Create centered clip with the selected total Length |
+| F11 / double-click replay picture | Enter or leave fullscreen replay |
+| Esc | Leave fullscreen and return to the controls |
+
+## Session storage and recovery
+
+Default recordings are under `~/JudoReplay/recordings/`. Each session contains
+`session.json`, `camera-1.jfr`, optional `camera-2.jfr`, and `clips.json` once a
+clip is created. Keep the entire folder to reopen the recording and its clips.
+Exports are standalone MP4/AVI files; they do not require the original session.
+
+Track format remains compatible with versions 0.1 and 0.2: eight-byte magic
+`JUDORPL1`, followed by little-endian records of float64 timestamp, uint32 JPEG
+length, and JPEG bytes (quality 92 by default). Frames are written independently
+for precise random access while recording, without waiting for a video container
+to finalize. An incomplete final record is ignored on reopen and reported;
+complete previous frames remain readable. A clean stop flushes and fsyncs tracks.
+Power loss, filesystem corruption, and device failure can still lose data.
+
+Clips use an atomic JSON write. Invalid clip metadata is reported on load rather
+than silently overwritten. Opening a long session indexes frames in the background.
+Only the current display frames and an index are kept in RAM; index memory grows
+with recording length. Export snapshots the index and uses independent file
+handles, avoiding a shared seek cursor with live replay.
+
+JPEG tracks can be large. Measure a trial recording with your actual cameras
+before budgeting space. Capture stops below 200 MiB free (checked every second),
+on write failure, or if a camera stops delivering frames. Export disk failures
+are reported and do not stop the camera workers by themselves; the capture
+workers still enforce their own disk checks.
+
+## Timing limits and troubleshooting
+
+Two-camera alignment uses software acquisition timestamps recorded when camera
+reads return. USB buffering, device latency, and exposure timing are not
+calibrated or compensated. This is not hardware synchronization or genlock.
+Check the timing of the actual camera pair and confirm that CPU, USB bandwidth,
+and disk performance are adequate for simultaneous capture and export.
+
+If a camera is missing, grant camera permissions to your terminal/Python app,
+close other camera apps, reconnect it, and scan again. On Linux the user needs
+access to `/dev/video*`. Unresponsive camera drivers can delay discovery or
+shutdown; the app waits for an active read rather than forcibly killing it.
+
+## Development
+
+```sh
+python -m pip install -e ".[test]"
+python -m pytest -q
+```
+
+Tests cover storage concurrency and recovery, dual-camera replay, clip timing,
+future-footage handling, actual MP4/AVI encoding and decoding, both-angle export,
+cancellation, encoder errors, and the offscreen desktop workflow. See
+`VERIFICATION.md` for the exact result. No physical camera was available here;
+Windows/macOS backends and event-length performance need target-machine testing.
+
+| Module | Responsibility |
+| --- | --- |
+| `capture.py` | Camera discovery, one worker per input, two demos, shared recording origin |
+| `storage.py` | Thread-safe JPEG logs, random access, recovery, sessions, atomic JSON |
+| `playback.py` | Shared session clock, nearest-frame angle switching, frame transport |
+| `clips.py` | Marked/centered clip ranges, persistence, future-footage finalization |
+| `export.py` | Independent snapshots, timestamp resampling, background export, validation |
+| `app.py` | Desktop UI, recording/replay controls, clip selection, export progress |
+
+API references: [Qt for Python](https://doc.qt.io/qtforpython-6/) and
+[OpenCV VideoWriter](https://docs.opencv.org/4.13.0/dd/d9e/classcv_1_1VideoWriter.html).
+
+## License
+
+Project source is MIT licensed. Third-party dependencies have their own licenses;
+review Qt/PySide6 distribution obligations when shipping a bundled executable.

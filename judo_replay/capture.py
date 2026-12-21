@@ -1,0 +1,146 @@
+"""Background camera ownership; latest-frame preview slots avoid queue growth."""
+from dataclasses import dataclass
+import platform
+import shutil
+import threading
+import time
+import cv2
+import numpy as np
+
+DEMO_ORIGIN = time.monotonic()
+
+
+def open_camera(index):
+    if platform.system() == "Windows":
+        return cv2.VideoCapture(index, cv2.CAP_DSHOW)
+    if platform.system() == "Linux":
+        return cv2.VideoCapture(index, cv2.CAP_V4L2)
+    return cv2.VideoCapture(index)
+
+
+def discover_cameras(limit=10):
+    found = []
+    for i in range(limit):
+        cap = open_camera(i)
+        try:
+            if cap.isOpened():
+                ok, frame = cap.read()
+                if ok and frame is not None:
+                    found.append((i, f"Camera {i} · {frame.shape[1]} × {frame.shape[0]}"))
+        finally:
+            cap.release()
+    return found
+
+
+class Job:
+    def __init__(self, fn):
+        self.done = threading.Event()
+        self.result = self.error = None
+        def run():
+            try:
+                self.result = fn()
+            except Exception as exc:
+                self.error = str(exc)
+            finally:
+                self.done.set()
+        threading.Thread(target=run, daemon=True).start()
+
+
+@dataclass(frozen=True)
+class CaptureSettings:
+    width: int = 1280
+    height: int = 720
+    fps: int = 30
+    jpeg_quality: int = 92
+    minimum_free_bytes: int = 200 * 1024 * 1024
+
+
+class CaptureWorker(threading.Thread):
+    def __init__(self, source, settings=CaptureSettings()):
+        super().__init__(daemon=True)
+        self.source, self.settings = source, settings
+        self.stop_event = threading.Event()
+        self.ready, self.finished = threading.Event(), threading.Event()
+        self.error = None
+        self._frame_lock, self._record_lock = threading.Lock(), threading.Lock()
+        self._latest, self._revision, self._store = None, 0, None
+        self._origin, self.measured_fps = 0., 0.
+
+    def snapshot(self):
+        with self._frame_lock:
+            return self._revision, self._latest
+
+    def start_recording(self, store, origin=None):
+        with self._record_lock:
+            if self.finished.is_set() or not self.ready.is_set():
+                raise RuntimeError("Camera is not ready.")
+            self._store = store
+            self._origin = time.monotonic() if origin is None else origin
+
+    def stop_recording(self):
+        with self._record_lock:
+            self._store = None
+
+    def run(self):
+        cap = None
+        try:
+            if self.source not in ("demo", "demo-2"):
+                cap = open_camera(int(self.source))
+                if not cap.isOpened():
+                    raise RuntimeError("Cannot open camera. Check permissions and other camera apps.")
+                for key, val in [(cv2.CAP_PROP_FRAME_WIDTH, self.settings.width),
+                                 (cv2.CAP_PROP_FRAME_HEIGHT, self.settings.height),
+                                 (cv2.CAP_PROP_FPS, self.settings.fps), (cv2.CAP_PROP_BUFFERSIZE, 1)]:
+                    cap.set(key, val)
+            fps_count = 0
+            fps_start = next_demo = time.monotonic()
+            disk_checked = 0.
+            while not self.stop_event.is_set():
+                if cap is None:
+                    self.stop_event.wait(max(0., next_demo-time.monotonic()))
+                    if self.stop_event.is_set():
+                        break
+                    frame = demo_frame(int((time.monotonic()-DEMO_ORIGIN)*30), 2 if self.source == "demo-2" else 1)
+                    next_demo = max(next_demo+1/self.settings.fps, time.monotonic())
+                else:
+                    ok, frame = cap.read()
+                    if not ok or frame is None:
+                        raise RuntimeError("Camera stopped delivering frames. Recording stopped.")
+                acquired = time.monotonic()
+                with self._record_lock:
+                    if self._store is not None and acquired >= self._origin:
+                        if acquired-disk_checked >= 1:
+                            if shutil.disk_usage(self._store.path.parent).free < self.settings.minimum_free_bytes:
+                                raise OSError("Less than 200 MiB free; recording stopped.")
+                            disk_checked = acquired
+                        ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, self.settings.jpeg_quality])
+                        if not ok:
+                            raise OSError("Frame encoding failed.")
+                        self._store.append(encoded.tobytes(), acquired-self._origin)
+                with self._frame_lock:
+                    self._latest, self._revision = frame, self._revision+1
+                self.ready.set()
+                fps_count += 1
+                if acquired-fps_start >= 1:
+                    self.measured_fps = fps_count/(acquired-fps_start)
+                    fps_start, fps_count = acquired, 0
+        except Exception as exc:
+            self.error = str(exc)
+        finally:
+            if cap is not None:
+                cap.release()
+            self.finished.set()
+
+
+def demo_frame(index, angle=1):
+    image = np.full((720,1280,3), (32,27,21), np.uint8)
+    cv2.rectangle(image, (100,130), (1180,650), (60,140,155), -1)
+    cv2.rectangle(image, (220,190), (1060,590), (130,178,168), -1)
+    x = int(640+260*np.sin(index/55))
+    if angle == 2:
+        x = 1280-x
+    cv2.circle(image, (x-65,360), 45, (235,235,235), -1)
+    cv2.circle(image, (x+65,390), 45, (220,100,30), -1)
+    cv2.putText(image, f"DEMO ANGLE {angle} / SYNTHETIC FOOTAGE", (100,65), cv2.FONT_HERSHEY_SIMPLEX, 1, (230,240,245), 2)
+    cv2.putText(image, f"SOURCE FRAME {index:06d}", (100,110), cv2.FONT_HERSHEY_SIMPLEX, .75, (190,210,215), 2)
+    return image

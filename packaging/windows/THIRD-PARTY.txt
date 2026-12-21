@@ -1,0 +1,30 @@
+Tatami Replay includes unmodified upstream Windows runtime binaries:
+
+CPython 3.14.10: https://www.python.org/downloads/release/python-31410/
+License: payload-0.3.1/runtime/LICENSE.txt
+Source: https://www.python.org/ftp/python/3.14.10/Python-3.14.10.tar.xz
+
+PySide6 Essentials and Shiboken6 6.12.0, including Qt and MSVC runtime DLLs:
+https://pypi.org/project/PySide6-Essentials/6.12.0/
+https://pypi.org/project/shiboken6/6.12.0/
+License information: https://doc.qt.io/qtforpython-6/licenses.html
+Upstream corresponding sources:
+https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.0-src/
+https://download.qt.io/official_releases/qt/6.12/6.12.0/single/
+Libraries load dynamically from runtime/Lib/site-packages. Application source
+is editable in the adjacent app directory. All wheel license metadata is retained.
+
+OpenCV headless Python 5.0.0.93:
+https://pypi.org/project/opencv-python-headless/5.0.0.93/
+https://github.com/opencv/opencv-python
+All supplied third-party and video codec notices are retained.
+
+NumPy 2.5.4: https://pypi.org/project/numpy/2.5.4/
+https://github.com/numpy/numpy/tree/v2.5.4
+All supplied license documents are retained.
+
+NSIS 3.13: https://nsis.sourceforge.io/License
+https://nsis.sourceforge.io/Download
+
+BUILD-INPUTS.json records exact upstream hashes. FILES.sha256.json records
+packaged file hashes. Tatami Replay application source uses the MIT LICENSE.txt.

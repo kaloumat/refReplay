@@ -1,0 +1,205 @@
+import os
+os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+import time
+import cv2
+import pytest
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from judo_replay import app as gui
+from judo_replay.clips import ClipBook
+
+
+def wait_for(predicate,app,timeout=10):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        app.processEvents()
+        if predicate():return
+        QTest.qWait(10)
+    raise AssertionError('Timed out waiting for GUI/background state')
+
+
+@pytest.fixture
+def window(tmp_path,monkeypatch):
+    qt=QApplication.instance() or QApplication([])
+    qt.setStyle('Fusion');qt.setStyleSheet(gui.STYLE)
+    monkeypatch.setattr(gui,'discover_cameras',lambda:[])
+    w=gui.MainWindow(tmp_path)
+    errors=[]
+    monkeypatch.setattr(w,'report',errors.append)
+    w.show()
+    wait_for(lambda:w.scan_job is None,qt)
+    yield qt,w,errors
+    w.close()
+    wait_for(lambda:not w.workers and w.export_job is None,qt)
+    qt.processEvents()
+
+
+def connect_record(qt,w):
+    w.sources2.setCurrentIndex(w.sources2.findData('demo-2'))
+    w.connect_camera()
+    wait_for(lambda:all(x.ready.is_set() for x in w.workers),qt)
+    w.toggle_recording()
+    wait_for(lambda:len(w.stores)==2 and all(len(s)>=14 for s in w.stores),qt)
+
+
+def test_gui_marks_centered_clip_export_while_recording_and_reopen(window,tmp_path,monkeypatch):
+    qt,w,errors=window
+    connect_record(qt,w)
+    w.seek(2);w.set_in()
+    w.seek(10);w.set_out()
+    w.clip_name.setText('Throw')
+    w.create_marked()
+    assert len(w.book.clips)==1 and w.book.clips[0].name=='Throw'
+    assert w.mark_out>w.mark_in
+    position=w.transport.position
+    w.select_angle(1)
+    assert w.transport.position==position and not w.transport.live
+    w.step(1);w.tick()
+    w.go_live();w.tick()
+    w.short_duration.setValue(.4)
+    w.create_centered()
+    assert w.selected_clip().status(w.stores,True)=='Waiting'
+    wait_for(lambda:w.selected_clip().status(w.stores,True)=='Ready',qt)
+    directory=w.session_path
+    w.clip_list.setCurrentIndex(0)
+    w.export_angles.setCurrentIndex(w.export_angles.count()-1)
+    w.export_format.setCurrentIndex(1)
+    output=tmp_path/'exported'
+    output.mkdir()
+    monkeypatch.setattr(gui.QFileDialog,'getExistingDirectory',lambda *a:str(output))
+    counts=[len(s) for s in w.stores]
+    w.export_selected()
+    wait_for(lambda:w.export_job is None,qt)
+    assert len(list(output.glob('*.avi')))==2
+    assert w.recording
+    wait_for(lambda:all(len(s)>n+2 for s,n in zip(w.stores,counts)),qt)
+    w.stop_recording()
+    assert len(ClipBook.load(directory).clips)==2
+    monkeypatch.setattr(gui.QFileDialog,'getExistingDirectory',lambda *a:str(directory))
+    w.open_saved()
+    wait_for(lambda:w.load_job is None,qt)
+    assert len(w.stores)==2 and len(w.book.clips)==2
+    w.clip_list.setCurrentIndex(0);w.review_clip();w.tick()
+    assert w.transport.position==w.book.clips[0].start
+    assert w.review_view._original is not None
+    shot=os.environ.get('JUDO_TEST_SCREENSHOT')
+    if shot:
+        qt.processEvents()
+        w.grab().save(shot)
+    assert not errors
+
+
+def test_pending_trim_on_stop_and_pair_failure(window):
+    qt,w,errors=window
+    connect_record(qt,w)
+    w.go_live();w.tick();w.short_duration.setValue(10)
+    w.create_centered()
+    desired=w.selected_clip().end
+    w.workers[1].error='Simulated camera disconnect'
+    w.workers[1].stop_event.set()
+    wait_for(lambda:not w.workers,qt)
+    assert not w.recording and len(errors)==1 and 'Angle 2' in errors[0]
+    assert w.selected_clip().end<desired
+    assert w.selected_clip().status(w.stores,False)=='Ready'
+    assert all(s._writer is None for s in w.stores)
+
+
+def test_duplicate_inputs_rejected_and_invalid_marks(window):
+    _,w,errors=window
+    w.sources2.setCurrentIndex(w.sources2.findData('demo'))
+    w.connect_camera()
+    assert not w.workers and 'different cameras' in errors[0]
+
+
+def test_typing_clip_name_does_not_trigger_replay_shortcuts(window):
+    qt,w,errors=window
+    w.activateWindow()
+    w.clip_name.setFocus()
+    qt.processEvents()
+    QTest.keyClicks(w.clip_name,'CLIP I O 1 2')
+    assert w.clip_name.text()=='CLIP I O 1 2'
+    assert w.mark_in is None and w.mark_out is None
+    assert not errors
+
+
+@pytest.mark.parametrize('entry',['button','keyboard','double_click'])
+def test_fullscreen_picture_and_escape_restore_controls(window,entry):
+    import numpy as np
+    from PySide6.QtCore import Qt
+    qt,w,errors=window
+    view=w.review_view
+    normal=w.centralWidget()
+    minimum=w.minimumSize()
+    view.set_frame(np.zeros((180,320,3),np.uint8))
+    w.activateWindow();view.setFocus();qt.processEvents()
+    if entry=='button':QTest.mouseClick(w.fullscreen_button,Qt.MouseButton.LeftButton)
+    elif entry=='keyboard':QTest.keyClick(view,Qt.Key.Key_F11)
+    else:QTest.mouseDClick(view,Qt.MouseButton.LeftButton)
+    wait_for(lambda:w.isFullScreen() and w._fullscreen_page is not None,qt)
+    qt.processEvents()
+    assert w.centralWidget() is w._fullscreen_page
+    assert w.review_view is view and view.isVisible()
+    assert not w.record_button.isVisible() and not w.statusBar().isVisible()
+    assert view._original.width()==320 and view._original.height()==180
+    assert view.pixmap().width()/view.pixmap().height()==pytest.approx(16/9,abs=.01)
+    assert view.pixmap().width()<=view.width() and view.pixmap().height()<=view.height()
+    QTest.keyClick(view,Qt.Key.Key_Escape)
+    wait_for(lambda:not w.isFullScreen() and w._fullscreen_page is None,qt)
+    assert w.centralWidget() is normal and w.review_layout.indexOf(view)==1
+    assert w.minimumSize()==minimum
+    assert w.record_button.isVisible() and w.statusBar().isVisible()
+    assert not errors
+
+
+def test_fullscreen_restores_maximized_window_and_works_while_typing(window):
+    from PySide6.QtCore import Qt
+    qt,w,errors=window
+    w.showMaximized();w.activateWindow();w.clip_name.setFocus();qt.processEvents()
+    assert w.isMaximized()
+    QTest.keyClick(w.clip_name,Qt.Key.Key_F11)
+    wait_for(lambda:w.isFullScreen(),qt)
+    QTest.keyClick(w.review_view,Qt.Key.Key_F11)
+    wait_for(lambda:not w.isFullScreen() and w.isMaximized(),qt)
+    QTest.keyClick(w.review_view,Qt.Key.Key_Escape)
+    assert w.isVisible() and w.isMaximized()
+    assert not errors
+
+
+def test_recording_and_replay_keyboard_controls_continue_in_fullscreen(window):
+    from PySide6.QtCore import Qt
+    qt,w,errors=window
+    connect_record(qt,w)
+    w.seek(5);w.tick_review();w.toggle_picture_fullscreen()
+    wait_for(lambda:w.isFullScreen(),qt)
+    QTest.keyClick(w.review_view,Qt.Key.Key_Right)
+    assert w.transport.index==6
+    QTest.keyClick(w.review_view,Qt.Key.Key_Left)
+    assert w.transport.index==5
+    QTest.keyClick(w.review_view,Qt.Key.Key_Space)
+    assert w.transport.playing
+    wait_for(lambda:w.transport.index>5,qt)
+    QTest.keyClick(w.review_view,Qt.Key.Key_Space)
+    assert not w.transport.playing
+    position=w.transport.position
+    QTest.keyClick(w.review_view,Qt.Key.Key_2)
+    assert w.store is w.stores[1] and w.transport.position==position
+    counts=[len(s) for s in w.stores]
+    wait_for(lambda:all(len(s)>count+3 for s,count in zip(w.stores,counts)),qt)
+    assert w.isFullScreen() and w.recording and w.transport.position==position
+    QTest.keyClick(w.review_view,Qt.Key.Key_I)
+    assert w.mark_in==position
+    QTest.keyClick(w.review_view,Qt.Key.Key_C)
+    assert len(w.book.clips)==1 and w.recording
+    QTest.mouseDClick(w.review_view,Qt.MouseButton.LeftButton)
+    wait_for(lambda:not w.isFullScreen(),qt)
+    assert w.recording and w.review_view.isVisible() and not errors
+
+
+def test_closing_fullscreen_stops_recording_and_leaves_no_orphan_window(window):
+    qt,w,errors=window
+    connect_record(qt,w)
+    w.toggle_picture_fullscreen();qt.processEvents()
+    w.close()
+    wait_for(lambda:not w.workers and not w.isVisible(),qt)
+    assert not w.recording and w._fullscreen_page is None
+    assert not errors

@@ -1,0 +1,39 @@
+# Windows x64 installer build
+
+The installer bundles the Tatami Replay 0.3.1 source, CPython 3.14.10,
+PySide6 Essentials/Shiboken6 6.12.0, OpenCV headless 5.0.0.93 and NumPy 2.5.4.
+All runtime archive/wheel hashes are pinned in build.py. Version 0.3.1 adds fullscreen replay while retaining the same pinned runtime.
+Use F11, the Fullscreen button, or double-click; Esc returns to the controls.
+
+Build host prerequisites: Python 3.11+, pip, pefile, and NSIS 3.11+.
+Run from the project directory:
+
+```sh
+python -m pip install pefile
+python packaging/windows/build.py --makensis /path/to/makensis
+```
+
+On Windows, pass the path to makensis.exe instead. The build downloads the
+pinned Windows dependencies when absent. --work chooses a cache directory;
+--output chooses the destination for the compiled setup and SHA-256 file.
+Each build uses a fresh bundle tree, and creates literal file inclusion and
+uninstaller lists. The uninstaller never recursively removes user folders.
+
+The --compiler-temp-shim option is only for a Linux build host without a usable
+C-library temporary directory. It points to a host-only shared library that
+redirects tmpfile into the selected work directory. It is never distributed in
+the Windows runtime and is not required on ordinary build hosts.
+
+The result installs per user, without modifying PATH or an existing Python.
+It provides Start menu/desktop shortcuts, startup logging, offline runtime
+checks, and Windows Apps uninstall registration. Recordings remain in the
+user-selected recording folder (by default ~/JudoReplay/recordings).
+
+The setup is unsigned. Native Windows installation, startup, camera operation
+and long recordings must be validated on the target machine. Run the installed
+Runtime diagnostics shortcut to check Qt and synthetic clip export first.
+
+Use --reuse-bundle /path/to/previous/extracted/installer to reuse runtime files
+only after every copied file matches the prior FILES.sha256.json and the runtime
+provenance matches the pinned inputs. Application source is always taken from
+the current project. Old transient compiler files are never included.
