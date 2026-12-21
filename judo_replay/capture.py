@@ -1,9 +1,11 @@
 """Background camera ownership; latest-frame preview slots avoid queue growth."""
 from dataclasses import dataclass
+from fractions import Fraction
 import platform
 import shutil
 import threading
 import time
+import av
 import cv2
 import numpy as np
 
@@ -55,6 +57,20 @@ class CaptureSettings:
     minimum_free_bytes: int = 200 * 1024 * 1024
 
 
+def encode_large_webp(frame, quality):
+    # OpenCV does not expose libwebp's speed/size tradeoff. Use a fast
+    # compression level for larger frames, keeping each image independent.
+    encoder = av.CodecContext.create("libwebp", "w")
+    encoder.height, encoder.width = frame.shape[:2]
+    encoder.pix_fmt = "yuv420p"
+    encoder.time_base = Fraction(1, 30)
+    encoder.options = {"quality": str(quality), "compression_level": "1"}
+    packets = encoder.encode(av.VideoFrame.from_ndarray(frame, format="bgr24"))
+    if len(packets) != 1:
+        raise OSError("WebP frame encoding failed.")
+    return bytes(packets[0])
+
+
 @dataclass(frozen=True)
 class RecordingFormat:
     codec: str
@@ -68,6 +84,8 @@ class RecordingFormat:
             if scale < 1:
                 size = (max(1, round(w * scale)), max(1, round(h * scale)))
                 frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+        if self.codec == "webp" and self.max_edge != WEBP.max_edge and "libwebp" in av.codecs_available:
+            return encode_large_webp(frame, self.quality)
         option = {"jpeg": cv2.IMWRITE_JPEG_QUALITY, "webp": cv2.IMWRITE_WEBP_QUALITY}[self.codec]
         ok, data = cv2.imencode("." + self.codec, frame, [option, self.quality])
         if not ok:
@@ -84,9 +102,9 @@ class RecordingFormat:
             data = self.encode(np.zeros((16, 16, 3), np.uint8))
             if cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) is not None:
                 return
-        except (cv2.error, OSError):
+        except (cv2.error, av.FFmpegError, OSError):
             pass
-        raise RuntimeError(f"OpenCV cannot record and replay {self.codec} on this system. "
+        raise RuntimeError(f"Cannot record and replay {self.codec} on this system. "
                            "Choose a different recording format in Settings.")
 
 

@@ -1,4 +1,4 @@
-# Tatami Replay 0.8.0
+# Tatami Replay 0.9.0
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -93,7 +93,7 @@ user account, applies to both angles and is locked while recording.
 | JPEG · Original (default) | Full input resolution, quality 92 | Latest recorded frame |
 | FLV · H.264 high quality | Full resolution, lossy H.264 at CRF 17 | Latest recorded frame |
 | FLV · H.264 RGB lossless | Exact captured BGR pixels, CRF 0 | Latest recorded frame |
-| WebP · Compact | Long side up to 640 px, quality 1–100 (default 35) | Latest recorded frame |
+| WebP · Adjustable resolution | Original or a long-side limit, quality 1–100 (default 35) | Latest recorded frame |
 
 For smaller recordings without downscaling, try **FLV · H.264 high quality**.
 The encoder can reuse detail from earlier frames. Fine detail and color can
@@ -109,11 +109,17 @@ open these files individually. RGB lossless needs High 4:4:4 Predictive
 support. The clip export choices remain MP4 and AVI, both lossy even from
 a lossless source. Keep the original video if pixel fidelity matters.
 
-WebP keeps the aspect ratio and never enlarges a smaller input. Lower quality
-usually saves disk space. Compact recordings and exports have less detail,
-especially when zoomed. Encoding can take more CPU time. Test both cameras
-and check their measured frame rates before an event. WebP requires OpenCV
-with WebP read and write support.
+For **WebP**, set **WebP resolution** to **Original** to record the same
+dimensions as JPEG from each camera. To save space, limit the long side
+to 640 (default), 960, 1280 or 1920 pixels. Limits preserve the aspect
+ratio and never enlarge a smaller input. At a 1280 × 720 input, a 960 px
+limit produces 960 × 540 and Original gives 1280 × 720.
+
+Resolution and quality are independent. Increasing resolution retains more
+spatial detail, but a low quality setting can still blur fine features.
+Try Original at quality 80 and check the measured frame rate of both cameras.
+Larger frames may slow capture. The larger presets use PyAV's fast libwebp
+encoder when available, with OpenCV as the fallback.
 
 **Optional replay delay** is available for every format and input. Choose
 **Off** (default) or 1–30 seconds. Both angles share the same delay so
