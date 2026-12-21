@@ -69,6 +69,9 @@ class VideoView(QLabel):
         self.setMinimumSize(240,100)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self._original = None
+        self.zoom = 1
+        self._center = (.5, .5)
+        self._drag = None
 
     def set_frame(self, frame):
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -82,9 +85,65 @@ class VideoView(QLabel):
         self.setText(text)
 
     def _scale(self):
-        if self._original is not None:
-            self.setPixmap(self._original.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio,
-                                                Qt.TransformationMode.SmoothTransformation))
+        image = self._original
+        if image is None:
+            return
+        if self.zoom > 1:
+            # Crop before scaling so even 4× zoom needs only a screen-sized pixmap.
+            # Normalized coordinates keep the focus point across frame size changes.
+            def crop(length, center):
+                visible = max(1, round(length / self.zoom))
+                start = round(center * length - visible / 2)
+                return max(0, min(start, length - visible)), visible
+
+            x, width = crop(image.width(), self._center[0])
+            y, height = crop(image.height(), self._center[1])
+            image = image.copy(x, y, width, height)
+        self.setPixmap(image.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                                    Qt.TransformationMode.SmoothTransformation))
+
+    def set_zoom(self, zoom):
+        self.zoom = zoom
+        self._drag = None
+        if zoom == 1:
+            self._center = (.5, .5)
+            self.unsetCursor()
+        else:
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self._scale()
+
+    def mousePressEvent(self, event):
+        if self.zoom > 1 and event.button() == Qt.MouseButton.LeftButton:
+            self._drag = event.position()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag is None or self._original is None:
+            return super().mouseMoveEvent(event)
+        delta = event.position() - self._drag
+        self._drag = event.position()
+        margin = .5 / self.zoom
+
+        def pan(center, distance, length):
+            target = center - distance / (max(1, length) * self.zoom)
+            return max(margin, min(target, 1 - margin))
+
+        x, y = self._center
+        size = self.pixmap().size()
+        self._center = pan(x, delta.x(), size.width()), pan(y, delta.y(), size.height())
+        self._scale()
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if self._drag is not None and event.button() == Qt.MouseButton.LeftButton:
+            self._drag = None
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
@@ -227,7 +286,7 @@ class MainWindow(QMainWindow):
             p.addWidget(info)
             self.live_views.append(view)
             self.camera_infos.append(info)
-        help_text = QLabel("1 / 2  Angle · ← / →  Frame\nSpace  Play/pause · L  Live\nI / O  Mark In/Out · C  Centered clip\nF11  Fullscreen · Esc  Return")
+        help_text = QLabel("1 / 2  Angle · ← / →  Frame\nSpace  Play/pause · L  Live\nI / O  Mark In/Out · C  Centered clip\nF11  Fullscreen · Z  Zoom · Esc  Return")
         help_text.setObjectName("muted")
         p.addWidget(help_text)
         self.path_label = QLabel("Folder: "+self.root.name)
@@ -415,6 +474,19 @@ class MainWindow(QMainWindow):
         self.review_view.setStyleSheet("QLabel#video { background: black; border: none; border-radius: 0px; }")
         layout.addWidget(self.review_view)
         self._fullscreen_page = page
+        self._review_tooltip = self.review_view.toolTip()
+        self.review_view.setToolTip("")
+        zoom_key = QShortcut(QKeySequence("Z"), page)
+        zoom_key.setAutoRepeat(False)
+        zoom_key.activated.connect(self.cycle_zoom)
+        self.picture_hint = QLabel(page)
+        self.picture_hint.setStyleSheet("background: #17232e; color: #e4edf5; border-radius: 6px; padding: 8px 12px;")
+        self.picture_hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.picture_hint.move(18, 18)
+        self.picture_hint.hide()
+        self.hint_timer = QTimer(page)
+        self.hint_timer.setSingleShot(True)
+        self.hint_timer.timeout.connect(self.picture_hint.hide)
         self.setCentralWidget(page)
         self.statusBar().hide()
         # The controls' normal minimum size must not crop the fullscreen image
@@ -423,11 +495,28 @@ class MainWindow(QMainWindow):
         self.showFullScreen()
         self.review_view.setFocus()
 
+    def show_picture_hint(self, text):
+        self.picture_hint.setText(text)
+        self.picture_hint.adjustSize()
+        self.picture_hint.show()
+        self.picture_hint.raise_()
+        self.hint_timer.start(1600)
+
+    def cycle_zoom(self):
+        if self._fullscreen_page is None or self.review_view._original is None:
+            return
+        zoom = self.review_view.zoom
+        self.review_view.set_zoom(1 if zoom == 4 else zoom * 2)
+        zoom = self.review_view.zoom
+        self.show_picture_hint(f"{zoom}×  ·  Drag to pan" if zoom > 1 else "1×  ·  Full picture")
+
     def exit_picture_fullscreen(self):
         if self._fullscreen_page is None:
             return
         page = self.takeCentralWidget()
         page.layout().removeWidget(self.review_view)
+        self.review_view.set_zoom(1)
+        self.review_view.setToolTip(self._review_tooltip)
         self.review_view.setStyleSheet(self._review_style)
         self.review_layout.insertWidget(self._review_index,self.review_view,1)
         self.setCentralWidget(self._normal_page)

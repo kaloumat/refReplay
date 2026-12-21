@@ -267,3 +267,50 @@ def test_settings_and_compact_recording(window, tmp_path, monkeypatch):
     wait_for(lambda: w.export_job is None, qt)
     assert len(list(directory.glob("*.mp4"))) == 2
     assert not errors
+
+
+def test_fullscreen_zoom_pan_and_reset(window):
+    import numpy as np
+    from PySide6.QtCore import Qt, QPoint
+
+    qt, w, errors = window
+    view = w.review_view
+    frame = np.zeros((180, 320, 3), np.uint8)
+    frame[:, :80] = (0, 0, 255)
+    view.set_frame(frame)
+    w.activateWindow()
+    view.setFocus()
+    qt.processEvents()
+    QTest.keyClick(view, Qt.Key.Key_Z)
+    assert view.zoom == 1
+    w.toggle_picture_fullscreen()
+    wait_for(w.isFullScreen, qt)
+    qt.processEvents()
+
+    def left_red():
+        image = view.pixmap().toImage()
+        return image.pixelColor(5, image.height() // 2).red()
+
+    assert left_red() == 255
+    QTest.keyClick(view, Qt.Key.Key_Z)
+    assert view.zoom == 2 and left_red() == 0
+    start = QPoint(10, view.height() // 2)
+    end = QPoint(view.width() - 10, start.y())
+    QTest.mousePress(view, Qt.MouseButton.LeftButton, pos=start)
+    QTest.mouseMove(view, end)
+    QTest.mouseRelease(view, Qt.MouseButton.LeftButton, pos=end)
+    assert left_red() == 255 and view._center == (.25, .5)
+    view.set_frame(frame.copy())
+    assert left_red() == 255 and view._original.width() == 320
+    QTest.keyClick(view, Qt.Key.Key_Z)
+    assert view.zoom == 4
+    QTest.keyClick(view, Qt.Key.Key_Z)
+    assert view.zoom == 1 and view._center == (.5, .5)
+    QTest.keyClick(view, Qt.Key.Key_Z)
+    assert view.zoom == 2 and left_red() == 0
+    QTest.keyClick(view, Qt.Key.Key_Escape)
+    qt.processEvents()
+    assert view.zoom == 1 and left_red() == 255
+    w.clip_name.setFocus()
+    QTest.keyClicks(w.clip_name, "Zoom")
+    assert w.clip_name.text() == "Zoom" and not errors

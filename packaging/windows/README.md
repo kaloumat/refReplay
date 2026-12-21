@@ -1,6 +1,6 @@
 # Windows x64 installer build
 
-The installer bundles the Tatami Replay 0.4.0 source, CPython 3.14.10,
+The installer bundles the Tatami Replay 0.5.0 source, CPython 3.14.10,
 PySide6 Essentials/Shiboken6 6.12.0, OpenCV headless 5.0.0.93 and NumPy 2.5.4.
 All runtime archive/wheel hashes are pinned in build.py. Version 0.3.1 adds fullscreen replay while retaining the same pinned runtime.
 Use F11, the Fullscreen button, or double-click; Esc returns to the controls.
