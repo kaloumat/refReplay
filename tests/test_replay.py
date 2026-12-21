@@ -148,3 +148,36 @@ def test_low_disk_stops_capture(tmp_path):
         assert 'free' in w.error
     finally:
         w.stop_event.set();w.join(5);stores[0].close()
+
+
+def test_webp_saves_space_and_preserves_input(monkeypatch):
+    from judo_replay.capture import JPEG, WEBP, demo_frame
+
+    image = demo_frame(0)
+    encoded = WEBP.encode(image)
+    assert len(encoded) < len(JPEG.encode(image))
+    assert image.shape == (720, 1280, 3)
+    small = image[:160, :120]
+    assert cv2.imdecode(np.frombuffer(WEBP.encode(small), np.uint8), cv2.IMREAD_COLOR).shape == small.shape
+    monkeypatch.setattr(cv2, "imencode", lambda *args: (False, None))
+    with pytest.raises(RuntimeError, match="Settings"):
+        WEBP.check_support()
+
+
+def test_delayed_follow_tracks_shared_clock_and_steps_from_display(tmp_path):
+    path, stores = populated(tmp_path)
+    try:
+        tr = Transport()
+        tr.attach(stores[0], live=True, tracks=stores, live_delay=2)
+        assert tr.tick(1) == 0 and tr.position == .01
+        stores[0].append(b"later", 2.13)
+        assert tr.tick(2) == 3 and tr.position == pytest.approx(.13)
+        tr.switch_store(stores[1], 3)
+        assert tr.position == pytest.approx(.13) and tr.index == 2
+        tr.step(-1)
+        assert not tr.live and tr.index == 1
+        tr.attach(stores[0], live=True)
+        assert tr.tick(4) == 8 and tr.position == 2.13
+    finally:
+        for store in stores:
+            store.close()

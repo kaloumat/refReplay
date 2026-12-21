@@ -55,6 +55,42 @@ class CaptureSettings:
     minimum_free_bytes: int = 200 * 1024 * 1024
 
 
+@dataclass(frozen=True)
+class RecordingFormat:
+    codec: str
+    quality: int
+    max_edge: int | None = None
+
+    def encode(self, frame):
+        if self.max_edge:
+            h, w = frame.shape[:2]
+            scale = self.max_edge / max(h, w)
+            if scale < 1:
+                size = (max(1, round(w * scale)), max(1, round(h * scale)))
+                frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+        option = {"jpeg": cv2.IMWRITE_JPEG_QUALITY, "webp": cv2.IMWRITE_WEBP_QUALITY}[self.codec]
+        ok, data = cv2.imencode("." + self.codec, frame, [option, self.quality])
+        if not ok:
+            raise OSError(f"{self.codec} frame encoding failed.")
+        return data.tobytes()
+
+    def check_support(self):
+        # Some OpenCV distributions omit codecs. Check both directions before
+        # creating a session or releasing any previously loaded recording.
+        try:
+            data = self.encode(np.zeros((16, 16, 3), np.uint8))
+            if cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) is not None:
+                return
+        except (cv2.error, OSError):
+            pass
+        raise RuntimeError(f"OpenCV cannot record and replay {self.codec} on this system. "
+                           "Choose a different recording format in Settings.")
+
+
+JPEG = RecordingFormat("jpeg", CaptureSettings.jpeg_quality)
+WEBP = RecordingFormat("webp", 35, 640)
+
+
 class CaptureWorker(threading.Thread):
     def __init__(self, source, settings=CaptureSettings()):
         super().__init__(daemon=True)
@@ -70,10 +106,11 @@ class CaptureWorker(threading.Thread):
         with self._frame_lock:
             return self._revision, self._latest
 
-    def start_recording(self, store, origin=None):
+    def start_recording(self, store, origin=None, recording_format=None):
         with self._record_lock:
             if self.finished.is_set() or not self.ready.is_set():
                 raise RuntimeError("Camera is not ready.")
+            self._format = recording_format or RecordingFormat("jpeg", self.settings.jpeg_quality)
             self._store = store
             self._origin = time.monotonic() if origin is None else origin
 
@@ -113,10 +150,7 @@ class CaptureWorker(threading.Thread):
                             if shutil.disk_usage(self._store.path.parent).free < self.settings.minimum_free_bytes:
                                 raise OSError("Less than 200 MiB free; recording stopped.")
                             disk_checked = acquired
-                        ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, self.settings.jpeg_quality])
-                        if not ok:
-                            raise OSError("Frame encoding failed.")
-                        self._store.append(encoded.tobytes(), acquired-self._origin)
+                        self._store.append(self._format.encode(frame), acquired-self._origin)
                 with self._frame_lock:
                     self._latest, self._revision = frame, self._revision+1
                 self.ready.set()

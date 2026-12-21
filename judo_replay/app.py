@@ -1,10 +1,11 @@
 import argparse
+from dataclasses import asdict
 from pathlib import Path
 import sys
 import time
 import cv2
 import numpy as np
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDialog,
     QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
@@ -14,6 +15,7 @@ from .capture import CaptureWorker, Job, discover_cameras
 from .clips import ClipBook, centered_clip, range_clip
 from .export import ExportJob, TrackSnapshot
 from .playback import Transport
+from .settings import RecordingPreferences, SettingsDialog
 from .storage import create_session_tracks, open_session_tracks
 
 STYLE = """
@@ -97,12 +99,14 @@ class VideoView(QLabel):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, recording_root):
+    def __init__(self, recording_root, settings=None):
         super().__init__()
         self.setWindowTitle("Tatami Replay · Judo referee workstation")
         self.resize(1440,960)
         self.setMinimumSize(1100,860)
         self.root = Path(recording_root)
+        self.settings = settings if settings is not None else QSettings("Tatami Replay", "Tatami Replay")
+        self.preferences = RecordingPreferences.load(self.settings)
         self.workers, self.stores = [], []
         self.store = self.book = self.session_path = None
         self.transport = Transport()
@@ -147,6 +151,13 @@ class MainWindow(QMainWindow):
         title.setObjectName("title")
         row.addWidget(title)
         row.addStretch()
+        self.format_label = QLabel()
+        self.format_label.setObjectName("muted")
+        row.addWidget(self.format_label)
+        self.settings_button = self.button("Settings", self.open_settings)
+        row.addWidget(self.settings_button)
+        row.addSpacing(12)
+        self.show_format()
         self.record_badge = QLabel("● NOT RECORDING")
         self.record_badge.setMinimumWidth(145)
         self.record_badge.setObjectName("badge")
@@ -259,6 +270,9 @@ class MainWindow(QMainWindow):
         self.speed.setCurrentIndex(5)
         self.speed.currentIndexChanged.connect(self.change_speed)
         row.addWidget(self.speed)
+        self.delay_button = self.button("Delay", self.go_delayed)
+        self.delay_button.setToolTip("Follow the recording with the configured delay [D]")
+        row.addWidget(self.delay_button)
         self.live_button = self.button("● LIVE",self.go_live,"live")
         row.addWidget(self.live_button)
         layout.addLayout(row)
@@ -336,11 +350,29 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Choose one or two camera inputs, or try the demo angles.")
         self.update_enabled()
 
+    def show_format(self):
+        fmt = self.preferences.recording_format
+        label = f"WebP · Q{fmt.quality} · {self.preferences.delay} s delay" if fmt.max_edge else "JPEG · Original"
+        self.format_label.setText(label)
+        self.format_label.setToolTip("Recording format for the next session")
+
+    def open_settings(self):
+        if self.recording:
+            return
+        dialog = SettingsDialog(self, self.preferences)
+        if dialog.exec():
+            self.preferences = dialog.preferences()
+            self.preferences.save(self.settings)
+            self.show_format()
+            if self.settings.status() != QSettings.Status.NoError:
+                self.report("Settings applied for this run but could not be saved.")
+        dialog.deleteLater()
+
     def _keys(self):
         for key,fn in [("Space",self.toggle_play),("Left",lambda:self.step(-1)),
                        ("Right",lambda:self.step(1)),("Shift+Left",lambda:self.jump(-5)),
                        ("Shift+Right",lambda:self.jump(5)),("Home",lambda:self.seek(0)),
-                       ("End",self.go_end),("L",self.go_live),("1",lambda:self.select_angle(0)),
+                       ("End",self.go_end),("L",self.go_live),("D",self.go_delayed),("1",lambda:self.select_angle(0)),
                        ("2",lambda:self.select_angle(1)),("I",self.set_in),("O",self.set_out),
                        ("C",self.create_centered)]:
             shortcut = QShortcut(QKeySequence(key),self)
@@ -440,6 +472,7 @@ class MainWindow(QMainWindow):
         self.record_button.setText("■ Stop recording" if self.recording else "● Start recording")
         self.open_button.setEnabled(not self.recording and not busy and not exporting)
         self.folder_button.setEnabled(not self.recording and not busy)
+        self.settings_button.setEnabled(not self.recording and not busy)
         has_frames = self.store is not None and len(self.store)>0 and not busy
         any_frames = not busy and any(len(s) for s in self.stores)
         for b in self.review_buttons:
@@ -448,6 +481,8 @@ class MainWindow(QMainWindow):
         self.timeline.setEnabled(has_frames)
         self.speed.setEnabled(any_frames)
         self.live_button.setEnabled(any_frames)
+        self.delay_button.setVisible(self.recording and self.preferences.delay > 0)
+        self.delay_button.setEnabled(any_frames)
         self.angles.setEnabled(len(self.stores)>1 and not busy)
         self.fullscreen_button.setEnabled(not busy)
         for b in (self.in_button,self.out_button,self.center_button):
@@ -525,7 +560,9 @@ class MainWindow(QMainWindow):
         self._release_stores()
         self.session_path,self.stores,self.book = Path(path),stores,book
         self.store = stores[0]
-        self.transport.attach(self.store,live=live,tracks=stores)
+        self.transport.attach(self.store, live=live, tracks=stores,
+                              live_delay=self.preferences.delay if live else 0)
+        self.delay_button.setText(f"Delay {self.preferences.delay} s [D]")
         self.angles.blockSignals(True)
         self.angles.clear()
         self.export_angles.clear()
@@ -564,10 +601,12 @@ class MainWindow(QMainWindow):
             names = [self.sources.currentText()]
             if len(self.workers)>1:
                 names.append(self.sources2.currentText())
-            path,stores = create_session_tracks(self.root,names)
+            fmt = self.preferences.recording_format
+            fmt.check_support()
+            path,stores = create_session_tracks(self.root, names, recording=asdict(fmt))
             origin = time.monotonic()+.1
             for w,store in zip(self.workers,stores):
-                w.start_recording(store,origin)
+                w.start_recording(store, origin, fmt)
             self._attach(path,stores,ClipBook(path),live=True)
             self.recording = True
             self.statusBar().showMessage(f"Recording {len(stores)} angle(s) to {path}")
@@ -584,6 +623,9 @@ class MainWindow(QMainWindow):
         for w in self.workers:
             if w is not None:
                 w.stop_recording()
+        if self.transport.live and self.transport.live_delay:
+            self.pause()  # Keep the displayed point, including on an early stop.
+        self.transport.live_delay = 0
         self.recording = False
         errors = []
         for store in self.stores:
@@ -639,7 +681,13 @@ class MainWindow(QMainWindow):
             self.seek(len(self.store)-1)
 
     def go_live(self):
+        self.transport.live_delay = 0
         self.transport.live,self.transport.playing = True,False
+
+    def go_delayed(self):
+        if self.recording and self.preferences.delay:
+            self.transport.live_delay = self.preferences.delay
+            self.transport.live,self.transport.playing = True,False
 
     def toggle_play(self):
         if self.transport.live or self.transport.playing:
@@ -875,6 +923,8 @@ class MainWindow(QMainWindow):
         self.time_label.setText(f"{clock(self.transport.position)} / {clock(end)}")
         self.delay_label.setText(f"{max(0,end-self.transport.position):.2f} s behind session live")
         state = ("LIVE / RECORDING" if self.recording else "REVIEW / LAST FRAME") if self.transport.live else ("REVIEW / PLAYING" if self.transport.playing else "REVIEW / PAUSED")
+        if self.transport.live and self.transport.live_delay:
+            state = f"DELAY {self.transport.live_delay} s / RECORDING"
         self.mode.setText(f"ANGLE {angle} / {state}")
 
     def closeEvent(self,event):
