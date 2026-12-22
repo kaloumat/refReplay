@@ -9,7 +9,7 @@ import time
 
 from .capture import CaptureSettings, demo_frame
 from .storage import create_session_tracks
-from .video import KEYFRAME_INTERVAL
+from .video import H264, KEYFRAME_INTERVAL, prepare_recording
 
 
 MAX_SAMPLE_BYTES = 192 * 1024**2
@@ -35,6 +35,7 @@ class Trial:
     load: float = 0.
     full_size: bool = True
     error: str = ""
+    encoder: str = ""
 
     @property
     def total(self):
@@ -134,7 +135,7 @@ def measure_angle(profile, sample, store, cancel):
 
 
 def measure_format(root, samples, profile, cancel):
-    profile.check_support()
+    profile = prepare_recording(profile, [sample.size for sample in samples])
     with ExitStack() as stack:
         _, stores = create_session_tracks(root, ["check"] * len(samples), recording=asdict(profile))
         for store in stores:
@@ -143,7 +144,8 @@ def measure_format(root, samples, profile, cancel):
             jobs = [pool.submit(measure_angle, profile, sample, store, cancel)
                     for sample, store in zip(samples, stores)]
             rates, loads, full = zip(*(job.result() for job in jobs))
-        return Trial(profile.codec, rates, max(loads), all(full))
+        return Trial(profile.codec, rates, max(loads), all(full),
+                     encoder=profile.encoder if profile.codec == H264.codec else "")
 
 
 def run_check(root, workers, count, profiles, cancel, progress):

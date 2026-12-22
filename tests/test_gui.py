@@ -147,7 +147,7 @@ def test_camera_failover_and_repeated_reconnect_on_same_clock(window, monkeypatc
     w.connect_camera()
     wait_for(lambda: w.record_button.isEnabled(), qt)
     w.record_button.click()
-    wait_for(lambda: min(map(len, w.stores)) >= 5, qt)
+    wait_for(lambda: w.recording and min(map(len, w.stores)) >= 5, qt)
     w.select_angle(angle)
     if angle:
         w.seek(1)
@@ -702,6 +702,39 @@ def test_cancel_hardware_demo_and_wait_for_cleanup(window, tmp_path, shutdown):
     wait_for(lambda: w.hardware_dialog is None and (not shutdown or not w.isVisible()), qt)
     assert job.done.is_set() and not list(tmp_path.glob(".tatami-check-*"))
     assert w.preferences == gui.RecordingPreferences() and not errors
+
+
+def test_hardware_encoder_settings_and_cpu_fallback(window, monkeypatch):
+    from PySide6.QtCore import QTimer
+    from judo_replay import video
+
+    qt, w, errors = window
+
+    def configure():
+        dialog = qt.activeModalWidget()
+        assert not dialog.encoder.isVisible()
+        dialog.codec.setCurrentIndex(dialog.codec.findData("h264"))
+        assert dialog.encoder.isVisible()
+        dialog.encoder.setCurrentIndex(dialog.encoder.findData("h264_nvenc"))
+        dialog.accept()
+
+    QTimer.singleShot(0, configure)
+    w.settings_button.click()
+    assert gui.RecordingPreferences.load(w.settings).encoder == "h264_nvenc"
+    assert "NVIDIA" in w.format_label.text()
+    probe = video.probe_encoders
+
+    def unavailable(profile, sizes):
+        if profile.encoder == "h264_nvenc":
+            raise OSError("Missing driver")
+        probe(profile, sizes)
+
+    monkeypatch.setattr(video, "probe_encoders", unavailable)
+    connect_record(qt, w)
+    assert "CPU fallback" in w.format_label.text() and not errors
+    assert all(s.profile == video.H264 for s in w.stores)
+    w.stop_recording()
+    assert "NVIDIA" in w.format_label.text()
 
 
 def test_live_storage_and_configurable_warning(window, monkeypatch):

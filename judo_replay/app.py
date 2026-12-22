@@ -19,6 +19,7 @@ from .settings import RecordingPreferences, SettingsDialog
 from .shortcuts import ACTIONS, load_keys
 from .space import estimate, remaining_text, size_text
 from .storage import create_session_tracks, open_session_tracks
+from .video import ENCODERS, H264, prepare_recording
 
 RETRY_SECONDS = 2.
 
@@ -192,6 +193,7 @@ class MainWindow(QMainWindow):
         self.store = self.book = self.session_path = None
         self.transport = Transport()
         self.recording = False
+        self._encoder_job = self._active_format = None
         self._reconnect = None
         self._storage_warning = False
         self._next_storage_update = 0.
@@ -501,10 +503,21 @@ class MainWindow(QMainWindow):
 
     def show_format(self):
         label = self.preferences.label
+        tip = "Recording format for the next session"
+        if self.preferences.codec == H264.codec:
+            requested = self.preferences.encoder
+            actual = self._active_format.encoder if self.recording else requested
+            encoder = "Auto" if actual == "auto" else ENCODERS[actual]
+            if self.recording and actual == H264.encoder and requested != actual:
+                encoder = "CPU fallback · x264"
+                tip = "Hardware encoding unavailable for these inputs. Using x264 for this session."
+            elif self.recording:
+                tip = f"Recording with {encoder}"
+            label = f"FLV · H.264 · {encoder}"
         if self.preferences.delay:
             label += f" · {self.preferences.delay} s delay"
         self.format_label.setText(label)
-        self.format_label.setToolTip("Recording format for the next session")
+        self.format_label.setToolTip(tip)
 
     def open_settings(self):
         if self.recording:
@@ -743,7 +756,8 @@ class MainWindow(QMainWindow):
             w is not None and w.ready.is_set() and not w.finished.is_set() for w in self.workers)
 
     def update_enabled(self):
-        busy = self.load_job is not None or self._shutdown or self.hardware_dialog is not None
+        busy = (self.load_job is not None or self._shutdown or self.hardware_dialog is not None
+                or self._encoder_job is not None)
         exporting = self.export_job is not None
         connected, scanning = bool(self.workers), self.scan_job is not None
         ready = self.cameras_ready()
@@ -753,6 +767,8 @@ class MainWindow(QMainWindow):
         self.connect_button.setText("Disconnect cameras" if connected else "Connect cameras")
         self.record_button.setEnabled(self.recording or (ready and not busy and not exporting))
         self.record_button.setText("■ Stop recording" if self.recording else "● Start recording")
+        if self._encoder_job is not None:
+            self.record_button.setText("Checking encoder…")
         self.open_button.setEnabled(not self.recording and not busy and not exporting)
         self.folder_button.setEnabled(not self.recording and not busy)
         self.settings_button.setEnabled(not self.recording and not busy)
@@ -874,7 +890,7 @@ class MainWindow(QMainWindow):
                 worker.stop_event.set()
                 return
             try:
-                worker.start_recording(self.stores[i], self._record_origin, self.preferences.recording_format)
+                worker.start_recording(self.stores[i], self._record_origin, self._active_format)
             except RuntimeError:
                 # The device disappeared again between readiness and attachment.
                 worker.stop_event.set()
@@ -937,26 +953,42 @@ class MainWindow(QMainWindow):
             self.sync_views()
 
     def toggle_recording(self):
-        if self.hardware_dialog is not None:
+        if self.hardware_dialog is not None or self._encoder_job is not None:
             return
         if self.recording:
             self.stop_recording()
             return
         if self.export_job is not None or not self.cameras_ready():
             return
+        fmt = self.preferences.recording_format
+        if fmt.codec == H264.codec and fmt.encoder != H264.encoder:
+            # Driver initialization can take a moment. Keep both previews running.
+            sizes = [worker.snapshot()[1].shape[1::-1] for worker in self.workers]
+            self._encoder_job = Job(lambda: prepare_recording(fmt, sizes))
+            self.statusBar().showMessage("Testing H.264 encoding for all inputs before recording…")
+            self.update_enabled()
+            return
+        try:
+            fmt.check_support()
+        except RuntimeError as exc:
+            self.report(str(exc))
+            return
+        self._start_session(fmt)
+
+    def _start_session(self, fmt):
         stores = []
         try:
             names = [self.sources.currentText()]
             if len(self.workers)>1:
                 names.append(self.sources2.currentText())
-            fmt = self.preferences.recording_format
-            fmt.check_support()
             path,stores = create_session_tracks(self.root, names, recording=asdict(fmt))
             self._record_origin = time.monotonic()+.1
             for w,store in zip(self.workers,stores):
                 w.start_recording(store, self._record_origin, fmt)
             self._attach(path,stores,ClipBook(path),live=True)
+            self._active_format = fmt
             self.recording = True
+            self.show_format()
             self._next_storage_update = 0.
             self.update_storage()
             self.space_label.show()
@@ -978,6 +1010,8 @@ class MainWindow(QMainWindow):
             self.pause()  # Keep the displayed point, including on an early stop.
         self.transport.live_delay = 0
         self.recording = False
+        self._active_format = None
+        self.show_format()
         self.space_label.hide()
         self._storage_warning = False
         errors = []
@@ -1254,6 +1288,13 @@ class MainWindow(QMainWindow):
             self._stopping = False
         if errors:
             self.report("\n".join(errors))
+        if self._encoder_job is not None and self._encoder_job.done.is_set():
+            job, self._encoder_job = self._encoder_job, None
+            if not self._shutdown and self.cameras_ready():
+                if job.error is not None:
+                    self.report(job.error)
+                else:
+                    self._start_session(job.result)
         self.update_storage()
         self.tick_review()
         self.refresh_clips()
@@ -1276,7 +1317,7 @@ class MainWindow(QMainWindow):
         self.record_badge.setStyleSheet("color: #ff7c8b" if self.recording else "color: #8fa4b6")
         self.update_enabled()
         if (self._shutdown and not self.workers and self.load_job is None
-                and self.export_job is None and self.hardware_dialog is None):
+                and self.export_job is None and self.hardware_dialog is None and self._encoder_job is None):
             self.close()
 
     def draw_angle(self, i, index):
@@ -1347,7 +1388,7 @@ class MainWindow(QMainWindow):
         if self.recording:
             self.stop_recording()
         if (self.workers or self.load_job is not None or self.export_job is not None
-                or self.hardware_dialog is not None):
+                or self.hardware_dialog is not None or self._encoder_job is not None):
             self._shutdown = True
             if self.hardware_dialog is not None:
                 self.hardware_dialog.reject()

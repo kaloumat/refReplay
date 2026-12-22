@@ -10,6 +10,7 @@ from .capture import Job
 from .hardware import MAX_LOAD, RESERVE, run_check
 from .settings import LABELS
 from .space import size_text
+from .video import ENCODERS
 
 
 def time_text(hours):
@@ -128,7 +129,8 @@ class HardwareDialog(QDialog):
         self.progress.setValue(0)
         self.inputs.setText(self.input_summary)
         self.detail.setText(f"Recording folder  ·  {self.root}")
-        for cells in self.rows.values():
+        for key, cells in self.rows.items():
+            cells[0].setText(self.options[key].label)
             for cell in cells:
                 cell.setStyleSheet("background: transparent;")
             for cell in cells[1:]:
@@ -176,6 +178,8 @@ class HardwareDialog(QDialog):
         details = [f"{size_text(report.available)} usable  ·  {self.root}"]
         for trial in report.trials:
             cells = self.rows[trial.codec]
+            if trial.encoder:
+                cells[0].setText(f"{self.options[trial.codec].label}  ·  {ENCODERS[trial.encoder]}")
             if trial.error:
                 cells[1].setText("Failed")
                 details.append(f"{cells[0].text()} — {trial.error}")
