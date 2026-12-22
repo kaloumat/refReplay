@@ -23,6 +23,7 @@ class RecordingPreferences:
     webp_quality: int = WEBP.quality
     delay: int = 0
     webp_max_edge: int | None = WEBP.max_edge
+    warning_minutes: int = 15
 
     @property
     def recording_format(self):
@@ -58,13 +59,14 @@ class RecordingPreferences:
             limit = WEBP.max_edge
         return cls(codec if isinstance(codec, str) and codec in LABELS else JPEG.codec,
                    number("recording/webpQuality", cls.webp_quality, 1, 100),
-                   delay, limit or None)
+                   delay, limit or None, number("recording/warningMinutes", cls.warning_minutes, 0, 180))
 
     def save(self, settings):
         settings.setValue("recording/codec", self.codec)
         settings.setValue("recording/webpQuality", self.webp_quality)
         settings.setValue("recording/webpMaxEdge", self.webp_max_edge or 0)
         settings.setValue("recording/replayDelay", self.delay)
+        settings.setValue("recording/warningMinutes", self.warning_minutes)
         settings.sync()
 
 
@@ -102,6 +104,12 @@ class SettingsDialog(QDialog):
         self.delay.setSuffix(" s")
         self.delay.setSpecialValueText("Off")
         self.form.addRow("Optional replay delay", self.delay)
+        self.warning = QSpinBox()
+        self.warning.setRange(0, 180)
+        self.warning.setValue(preferences.warning_minutes)
+        self.warning.setSuffix(" min")
+        self.warning.setSpecialValueText("Off")
+        self.form.addRow("Warn when time left falls below", self.warning)
         note = QLabel("Applies to both angles on the next recording.\nLive monitors and export settings stay unchanged.")
         note.setObjectName("muted")
         layout.addWidget(note)
@@ -131,4 +139,5 @@ class SettingsDialog(QDialog):
 
     def preferences(self):
         return RecordingPreferences(self.codec.currentData(), self.quality.value(),
-                                    self.delay.value(), self.resolution.currentData() or None)
+                                    self.delay.value(), self.resolution.currentData() or None,
+                                    self.warning.value())

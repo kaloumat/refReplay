@@ -53,6 +53,10 @@ class IndexedTrack:
         with self._lock:
             return len(self._entries)
 
+    def written_bytes(self):
+        """Called only by the active writer, including on Windows with the file open."""
+        return self._writer.tell()
+
     def timestamp(self, index):
         with self._lock:
             return self._times[index]
