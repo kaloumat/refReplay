@@ -1,11 +1,14 @@
-"""Windowed application entry, with startup errors saved outside the install tree."""
+"""Start an installed or extracted copy and keep portable data beside the launcher."""
 from datetime import datetime
 import os
 from pathlib import Path
 import sys
 import traceback
 
-log_path=Path(os.environ.get('LOCALAPPDATA',Path.home()/'AppData'/'Local'))/'TatamiReplay'/'logs'/'startup.log'
+root = Path(__file__).resolve().parents[1]
+portable_data = root / 'Data' if (root / 'portable.flag').is_file() else None
+data = portable_data or Path(os.environ.get('LOCALAPPDATA', Path.home()/'AppData'/'Local'))/'TatamiReplay'
+log_path = data/'logs'/'startup.log'
 try:
     log_path.parent.mkdir(parents=True,exist_ok=True)
     if log_path.exists() and log_path.stat().st_size>5*1024*1024:
@@ -13,10 +16,15 @@ try:
     sys.stdout=sys.stderr=log_path.open('a',encoding='utf-8',buffering=1)
     print('\nTatami Replay',datetime.now().isoformat())
 except OSError:
-    pass
+    if portable_data is not None:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None,
+            f'Cannot write to {data}. Extract the entire portable ZIP to a writable folder.',
+            'Tatami Replay', 0x10)
+        raise SystemExit(1)
 try:
     from judo_replay.app import main
-    main()
+    main(portable_data=portable_data)
 except SystemExit:
     raise
 except Exception:

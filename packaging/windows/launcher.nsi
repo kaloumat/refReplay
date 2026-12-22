@@ -29,7 +29,7 @@ Section
  ClearErrors
  ExecWait '"$EXEDIR\payload-${VERSION}\runtime\pythonw.exe" -B "$EXEDIR\payload-${VERSION}\launch.pyw" $Params' $2
  ${If} ${Errors}
-   MessageBox MB_OK|MB_ICONSTOP "Cannot start the bundled runtime. Try reinstalling Tatami Replay."
+   MessageBox MB_OK|MB_ICONSTOP "Cannot start the bundled runtime. Extract the full portable ZIP or reinstall Tatami Replay."
    StrCpy $2 1
  ${EndIf}
  System::Call 'kernel32::CloseHandle(p $Mutex)'

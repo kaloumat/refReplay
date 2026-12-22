@@ -1402,9 +1402,10 @@ class MainWindow(QMainWindow):
         event.accept()
 
 
-def main():
+def main(portable_data=None):
     parser = argparse.ArgumentParser(description="Tatami Replay — dual-camera judo replay, clips and export")
-    parser.add_argument("--recordings",type=Path,default=Path.home()/"JudoReplay"/"recordings")
+    root = portable_data if portable_data is not None else Path.home() / "JudoReplay"
+    parser.add_argument("--recordings", type=Path, default=root / "recordings")
     args = parser.parse_args()
     if sys.platform == "win32":
         # Give the taskbar its own application identity instead of pythonw.exe.
@@ -1413,6 +1414,9 @@ def main():
     app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
-    window = MainWindow(args.recordings.expanduser().resolve())
+    settings = None
+    if portable_data is not None:
+        settings = QSettings(str(portable_data / "settings.ini"), QSettings.Format.IniFormat)
+    window = MainWindow(args.recordings.expanduser().resolve(), settings)
     window.show()
     sys.exit(app.exec())

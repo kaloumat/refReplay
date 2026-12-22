@@ -1,4 +1,4 @@
-name: Windows installer
+name: Windows installer and portable ZIP
 
 on:
   push:
@@ -11,7 +11,10 @@ permissions:
 
 jobs:
   build:
-    name: Build Windows x64 installer
+    name: Build Windows x64 installer and portable ZIP
+    outputs:
+      portable_name: ${{ steps.package.outputs.portable_name }}
+      portable_sha: ${{ steps.package.outputs.portable_sha }}
     runs-on: ubuntu-latest
     # Debian 13 provides NSIS 3.11 with the native amd64 Unicode stubs.
     container: python:3.12-slim-trixie
@@ -25,9 +28,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build setup and include matching source
+      - name: Build both packages and include matching installer source
+        id: package
         run: |
-          python packaging/windows/build.py --python-source nuget
+          python packaging/windows/build.py --python-source nuget --format both
+          mkdir portable
+          mv dist/*-Portable.zip* portable/
+          (cd portable && sha256sum --check *.zip.sha256)
+          echo "portable_name=$(basename portable/*.zip)" >> "$GITHUB_OUTPUT"
+          echo "portable_sha=$(cut -d ' ' -f1 portable/*.zip.sha256)" >> "$GITHUB_OUTPUT"
           cp packaging/windows/INSTALL-WINDOWS.txt dist/
           cp "$(cat build/windows/current-bundle.txt)/BUILD-INPUTS.json" dist/
           git -c safe.directory="$GITHUB_WORKSPACE" archive --format=zip --output=dist/TatamiReplay-Source.zip HEAD
@@ -39,13 +48,42 @@ jobs:
           path: dist/
           if-no-files-found: error
           compression-level: 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: portable/*.zip
+          archive: false
+          if-no-files-found: error
 
   verify:
-    name: Install and test on Windows
+    name: Test portable and installed copies on Windows
     needs: build
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.portable_name }}
+          skip-decompress: true
+          path: portable
+      - name: Verify the portable launcher and run diagnostics before installing
+        shell: pwsh
+        env:
+          PORTABLE_SHA: ${{ needs.build.outputs.portable_sha }}
+        run: |
+          $archives = @(Get-ChildItem portable -Recurse -File -Filter '*.zip')
+          if ($archives.Count -ne 1) { throw 'Expected one portable archive' }
+          $zip = $archives[0].FullName
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:PORTABLE_SHA) { throw 'Portable checksum mismatch' }
+          $folder = Join-Path $env:RUNNER_TEMP 'Portable test'
+          Expand-Archive -LiteralPath $zip -DestinationPath $folder
+          $root = Join-Path $folder 'TatamiReplay'
+          $launcher = Start-Process -FilePath "$root/TatamiReplay.exe" -ArgumentList '--help' -Wait -PassThru
+          if ($launcher.ExitCode -ne 0 -or !(Test-Path "$root/Data/logs/startup.log")) { throw 'Portable launch failed' }
+          Push-Location $root
+          cmd.exe /d /c 'call "Run diagnostics.cmd" < NUL'
+          if ($LASTEXITCODE -ne 0) { throw 'Portable diagnostics failed' }
+          if (!(Get-Content -Raw 'Data/diagnostics.json' | ConvertFrom-Json).passed) { throw 'Missing portable report' }
+          Pop-Location
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: TatamiReplay-Windows-x64-${{ github.run_number }}
@@ -60,6 +98,7 @@ jobs:
           $setup = Start-Process -FilePath $exe -ArgumentList '/S' -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Setup failed with exit code $($setup.ExitCode)" }
           $root = Join-Path $env:LOCALAPPDATA 'Programs/TatamiReplay'
+          if (Test-Path "$root/portable.flag") { throw 'Unexpected portable mode in installation' }
           $version = (Get-Content -Raw BUILD-INPUTS.json | ConvertFrom-Json).app_version
           $payload = Join-Path $root "payload-$version"
           $launcher = Start-Process -FilePath "$root/TatamiReplay.exe" -ArgumentList '--help' -Wait -PassThru
