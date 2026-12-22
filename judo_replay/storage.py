@@ -19,6 +19,15 @@ HEADER = struct.Struct("<dI")
 MAX_FRAME_BYTES = 64 * 1024 * 1024
 
 
+def in_camera_gap(times, gaps, index, stamp):
+    """The nearest frame can be on either side of a camera outage."""
+    if not gaps or not times:
+        return False
+    right = index + 1 if stamp > times[index] else index
+    return (right in gaps and stamp > times[right-1]
+            and (right == len(times) or stamp < times[right]))
+
+
 class IndexedTrack:
     avc_config = None
 
@@ -27,6 +36,7 @@ class IndexedTrack:
         self._lock = threading.RLock()
         self._entries = []
         self._times = []
+        self.gaps = frozenset()
         self.recovered_tail = False
         self._writer = None
         self._reader = None
@@ -63,6 +73,22 @@ class IndexedTrack:
         """Stable read-only index for an exporter; no images copied into RAM."""
         with self._lock:
             return tuple(self._times), tuple(self._entries)
+
+    def in_gap(self, index, stamp):
+        with self._lock:
+            return in_camera_gap(self._times, self.gaps, index, stamp)
+
+    def mark_disconnect(self, angle):
+        # Called after detaching the failed input. The next frame, if any,
+        # starts a new continuous interval on the original session clock.
+        boundary = len(self)
+        if not boundary or boundary in self.gaps:
+            return
+        self.gaps = self.gaps | {boundary}
+        path = self.path.parent / "session.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["tracks"][angle]["gaps_before"] = sorted(self.gaps)
+        atomic_json(path, manifest)
 
     def finish(self):
         with self._lock:
@@ -263,6 +289,10 @@ def open_session_tracks(directory):
                 raise ValueError("Each angle must have a separate track file.")
             paths.add(track)
             stores.append(VideoStore(track) if version == 2 else FrameStore(track))
+            gaps = item.get("gaps_before", [])
+            if not isinstance(gaps, list) or any(type(i) is not int or i <= 0 for i in gaps):
+                raise ValueError("Invalid camera gap metadata.")
+            stores[-1].gaps = frozenset(i for i in gaps if i <= len(stores[-1]))
         return stores
     except Exception:
         for store in stores:

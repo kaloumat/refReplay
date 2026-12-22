@@ -77,11 +77,26 @@ Different camera rates and frame counts are supported. If an angle has no
 frames, the review says so; outside its recorded range, the nearest boundary
 frame is shown with a warning. Playback can continue to the longer track's end.
 
-If either camera fails, both recordings stop and the camera pair disconnects.
-The failing angle is reported; complete saved frames stay available for review.
-After disconnect, the monitors explicitly label their last preview as frozen.
 Closing the app stops recording, saves pending clip ranges, cancels any export,
 and waits for background work to finish.
+
+### Camera failover
+
+If one camera drops out during a two-angle recording, the other keeps
+recording. Live follow switches to the surviving angle if necessary. Paused
+review and playback keep their position. The offline monitor and recording
+indicator show which input is missing. **Stop recording** remains available.
+
+The app retries the same camera index every two seconds after the driver
+releases it. The returning camera rejoins its original file on the same
+session clock. H.264 requires the original resolution. Check the preview
+after reconnecting a USB camera because Windows can reassign camera indices.
+Stopping during a retry lets previews recover without restarting recording.
+**Disconnect cameras** cancels the retries.
+
+Replay and exported clips mark the missing interval as offline. If the last
+camera fails, or a disk or encoding error occurs, the app stops recording and
+finalizes the session. Previously captured frames remain available for review.
 
 ## Recording settings
 
@@ -216,7 +231,7 @@ is 01:15–01:25: five seconds before and five seconds after that point.
   window is not shifted, so the replay point remains the requested center.
 - While recording, a future Out point is kept: the clip shows **Waiting** until
   that footage arrives, then becomes **Ready** automatically. Capture continues.
-- If you stop recording or a camera fails before that Out point, the request is
+- If recording ends before that Out point, the request is
   shortened to the last available frame with a trimming note. On reopening an
   interrupted session, the same finalization occurs.
 - For a stopped recording, both boundaries are immediately intersected with
@@ -242,11 +257,11 @@ or starting a new recording is disabled until export finishes. Stopping the
 current recording remains available. Cancel removes the unfinished files.
 
 Exports use normal session speed regardless of the review speed setting. Frames
-are sampled by their original acquisition timestamps at a constant output rate:
-the nearest source frame is repeated or skipped as needed. Gaps retain their
-elapsed time rather than speeding up the action. Out is an exclusive sampling
-boundary; the encoded duration can differ from the chosen range by less than
-one output frame. The export does not add audio or burn in annotations.
+are sampled by acquisition timestamp at a constant output rate. The nearest
+source frame is repeated or skipped as needed. Camera outages between
+recorded frames appear as an offline notice for the missing duration.
+Out is an exclusive sampling boundary. The encoded duration can differ
+from the chosen range by less than one output frame. Exports contain no audio.
 
 Each angle is intersected with its available captured range. If an angle lacks
 part of the requested interval, its video is shorter; the completion message
@@ -319,7 +334,7 @@ replay.
 
 JPEG tracks can be large. Measure a trial recording with your actual cameras
 before budgeting space. Capture stops below 200 MiB free (checked every second),
-on write failure, or if a camera stops delivering frames. Export disk failures
+on write failure, or if no cameras remain available. Export disk failures
 are reported and do not stop the camera workers by themselves; the capture
 workers still enforce their own disk checks.
 

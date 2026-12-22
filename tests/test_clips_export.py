@@ -175,3 +175,23 @@ def test_second_angle_failure_does_not_publish_first_angle(footage,tmp_path):
     job.start();job.join(10)
     assert job.done.is_set() and 'Angle 2' in job.error
     assert not job.outputs and not list((tmp_path/'rollback').iterdir())
+
+
+def test_export_marks_camera_outage_instead_of_repeating_a_frame(footage, tmp_path):
+    _, stores = footage
+    store = stores[0]
+    store.mark_disconnect(0)
+    store.append(store.read(4), 2.)
+    store.append(store.read(4), 2.2)
+    clip = range_clip('Interrupted', 1., 2.2, 0, (0, 2.2))
+    job = ExportJob(clip, [TrackSnapshot.capture(store, 0)], tmp_path / 'clips', 10, 'avi')
+    job.run()
+    assert job.error is None
+    cap = cv2.VideoCapture(str(job.outputs[0]))
+    try:
+        frames = [cap.read()[1] for _ in range(12)]
+        assert frames[0].mean() > 150 and frames[10].mean() > 150
+        for frame in frames[1:10]:
+            assert frame.mean() < 60 and frame.max() > 100
+    finally:
+        cap.release()
