@@ -1,5 +1,18 @@
 # Windows x64 installer build
 
+## Automatic builds
+
+The [Windows installer workflow](https://github.com/kaloumat/refReplay/actions/workflows/windows-installer.yml)
+runs on pushes to `main`, tags beginning with `v` and **Run workflow**.
+The build uses the version in `pyproject.toml`. Each artifact ZIP contains the
+installer, SHA-256 checksum, build inputs, instructions and matching source.
+The second job downloads the artifact on Windows, checks its checksum, installs
+it silently and runs the launcher and bundled diagnostics. Use an artifact
+from a successful run. GitHub's artifact retention settings control how long
+it remains available.
+
+## Local builds
+
 The installer bundles the Tatami Replay 0.3.1 source, CPython 3.14.10,
 PySide6 Essentials/Shiboken6 6.12.0, OpenCV headless 5.0.0.93, PyAV 17.1.0
 and NumPy 2.5.4. All runtime archive/wheel hashes are pinned in build.py.
