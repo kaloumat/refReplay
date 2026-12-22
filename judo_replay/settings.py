@@ -2,9 +2,10 @@
 from dataclasses import dataclass, replace
 
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout,
-                               QLabel, QSpinBox, QVBoxLayout)
+                               QLabel, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from .capture import JPEG, WEBP
+from .shortcuts import DEFAULT_KEYS, ShortcutEditor
 from .video import H264, LOSSLESS, VIDEO_FORMATS
 
 LABELS = {
@@ -71,11 +72,17 @@ class RecordingPreferences:
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, parent, preferences):
+    def __init__(self, parent, preferences, keys=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
-        self.setMinimumWidth(420)
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        self.tabs = QTabWidget()
+        outer.addWidget(self.tabs)
+        recording = QWidget()
+        self.tabs.addTab(recording, "Recording")
+        self.shortcuts = ShortcutEditor(keys or DEFAULT_KEYS)
+        self.tabs.addTab(self.shortcuts, "Keyboard shortcuts")
+        layout = QVBoxLayout(recording)
         layout.setContentsMargins(22, 20, 22, 20)
         layout.setSpacing(14)
         layout.addWidget(QLabel("RECORDING FORMAT"))
@@ -113,13 +120,22 @@ class SettingsDialog(QDialog):
         note = QLabel("Applies to both angles on the next recording.\nLive monitors and export settings stay unchanged.")
         note.setObjectName("muted")
         layout.addWidget(note)
+        layout.addStretch()
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
                                    QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        outer.addWidget(buttons)
+        for field in self.shortcuts.fields.values():
+            field.keySequenceChanged.connect(self.shortcuts.validate)
         self.codec.currentIndexChanged.connect(self.update_format)
         self.update_format()
+
+    def accept(self):
+        if not self.shortcuts.validate():
+            self.tabs.setCurrentWidget(self.shortcuts)
+            return
+        super().accept()
 
     def update_format(self):
         codec = self.codec.currentData()

@@ -745,3 +745,112 @@ def test_live_storage_and_configurable_warning(window, monkeypatch):
     assert not w._storage_warning and "<1 min" in w.space_label.text()
     w.stop_recording()
     assert not errors
+
+
+def test_side_by_side_tracks_one_clock_and_independent_zoom(window, tmp_path):
+    import numpy as np
+    from PySide6.QtCore import Qt
+    from judo_replay.capture import JPEG
+    from judo_replay.storage import create_session_tracks
+
+    qt, w, errors = window
+    assert not w.split_button.isEnabled()
+    directory, tracks = create_session_tracks(tmp_path, ["one", "two"])
+    for i, times in enumerate(([0, .1, .2, .3, .4, .5], [0, .18, .39, .5])):
+        for j, t in enumerate(times):
+            if i == 1 and j == 2:
+                tracks[i].mark_disconnect(1)
+            tracks[i].append(JPEG.encode(np.full((60, 120, 3), (30+j*25, 50, 80), np.uint8)), t)
+        tracks[i].finish()
+    w._attach(directory, tracks, ClipBook(directory))
+    w.tick()
+    w.activateWindow()
+    w.seek(1)
+    w.review_view.setFocus()
+    qt.processEvents()
+    QTest.keyClick(w.review_view, Qt.Key.Key_S)
+    qt.processEvents()
+    left, right = w.review_views
+    assert left.isVisible() and right.isVisible() and abs(left.width()-right.width()) <= 1
+    assert w.transport.position == .1 and w._last_review == [1, 1]
+    assert "+80 ms" in w.view_badges[1].text()
+    w.step(1)
+    w.tick_review()
+    assert w.transport.position == .2 and "offline" in right.text()
+    assert left._original is not None
+    w.seek(4)
+    w.tick_review()
+    assert w._last_review == [4, 2]
+    w.toggle_picture_fullscreen()
+    qt.processEvents()
+    QTest.keyClick(left, Qt.Key.Key_Z)
+    QTest.mouseClick(right, Qt.MouseButton.LeftButton)
+    assert w.store is tracks[1] and w.transport.position == .4
+    assert left.zoom == 2 and right.zoom == 1
+    w.zoom_button.click()
+    w.zoom_button.click()
+    assert right.zoom == 4 and left.zoom == 2
+    w.set_in()
+    assert w.mark_in == .4
+    w.fullscreen_split.click()
+    assert not left.isVisible() and right.isVisible()
+    w.fullscreen_split.click()
+    w.exit_picture_fullscreen()
+    assert left.isVisible() and right.isVisible()
+    assert left.zoom == right.zoom == 1
+    directory, single = create_session_tracks(tmp_path, ["single"])
+    w._attach(directory, single, ClipBook(directory))
+    w.tick()
+    assert not w.split_button.isChecked() and not w.split_button.isEnabled()
+    assert left.isVisible() and not right.isVisible()
+    assert not errors
+
+
+def test_custom_shortcuts_save_validate_disable_and_restore(window):
+    from PySide6.QtCore import QTimer, Qt
+    from PySide6.QtGui import QKeySequence
+    from judo_replay.shortcuts import DEFAULT_KEYS, load_keys
+
+    qt, w, errors = window
+    def configure():
+        dialog = qt.activeModalWidget()
+        dialog.tabs.setCurrentWidget(dialog.shortcuts)
+        fields = dialog.shortcuts.fields
+        fields["split"].setKeySequence(QKeySequence("F8"))
+        fields["next"].setKeySequence(QKeySequence("Ctrl+J"))
+        fields["fullscreen"].setKeySequence(QKeySequence("V"))
+        fields["zoom"].setKeySequence(QKeySequence("P"))
+        fields["previous"].clear()
+        dialog.accept()
+
+    QTimer.singleShot(0, configure)
+    w.settings_button.click()
+    assert load_keys(w.settings) == w.bindings
+    assert "[F8]" in w.split_button.text() and "[P]" in w.zoom_button.text()
+    dialog = gui.SettingsDialog(w, w.preferences, w.bindings)
+    dialog.shortcuts.fields["play"].setKeySequence(QKeySequence("F8"))
+    dialog.accept()
+    assert not dialog.result() and "F8" in dialog.shortcuts.message.text()
+    dialog.shortcuts.restore()
+    assert dialog.shortcuts.values() == DEFAULT_KEYS
+    dialog.reject()
+    assert w.bindings["split"] == "F8"
+    w.activateWindow()
+    w.clip_name.setFocus()
+    qt.processEvents()
+    QTest.keyClicks(w.clip_name, "VSP")
+    assert w.clip_name.text() == "VSP" and not w.isFullScreen()
+    connect_record(qt, w)
+    w.review_view.setFocus()
+    w.seek(3)
+    qt.processEvents()
+    QTest.keyClick(w.review_view, Qt.Key.Key_Left)
+    QTest.keyClick(w.review_view, Qt.Key.Key_Right)
+    assert w.transport.index == 3
+    QTest.keyClick(w.review_view, Qt.Key.Key_J, Qt.KeyboardModifier.ControlModifier)
+    assert w.transport.index == 4
+    QTest.keyClick(w.review_view, Qt.Key.Key_F8)
+    QTest.keyClick(w.review_view, Qt.Key.Key_V)
+    assert w.isFullScreen() and w.split_button.isChecked()
+    QTest.keyClick(w.review_view, Qt.Key.Key_P)
+    assert w.review_view.zoom == 2 and not errors

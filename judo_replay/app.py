@@ -7,7 +7,7 @@ import cv2
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDialog,
-    QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
+    QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QProgressBar, QPushButton, QSizePolicy, QSlider, QSpinBox, QSplitter,
     QVBoxLayout, QWidget)
 from .capture import CaptureSettings, CaptureWorker, Job, discover_cameras
@@ -16,6 +16,7 @@ from .export import ExportJob, TrackSnapshot
 from .hardware_dialog import HardwareDialog
 from .playback import Transport
 from .settings import RecordingPreferences, SettingsDialog
+from .shortcuts import ACTIONS, load_keys
 from .space import estimate, remaining_text, size_text
 from .storage import create_session_tracks, open_session_tracks
 
@@ -73,6 +74,7 @@ def load_bundle(directory):
 
 
 class VideoView(QLabel):
+    selected = Signal()
     doubleClicked = Signal()
     rightClicked = Signal()
 
@@ -127,6 +129,8 @@ class VideoView(QLabel):
         self._scale()
 
     def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.selected.emit()
         if event.button() == Qt.MouseButton.RightButton:
             self.rightClicked.emit()
             event.accept()
@@ -195,9 +199,10 @@ class MainWindow(QMainWindow):
         self.hardware_dialog = None
         self._load_path = None
         self._last_revision = [-1,-1]
-        self._last_review = -1
+        self._last_review = [-1, -1]
         self._shutdown = self._stopping = False
-        self._shortcuts = []
+        self.bindings = load_keys(self.settings)
+        self._shortcuts = {}
         self._clip_signature = None
         self._selected_clip_id = None
         self._fullscreen_page = None
@@ -212,6 +217,10 @@ class MainWindow(QMainWindow):
     @property
     def worker(self):
         return self.workers[0] if self.workers else None
+
+    @property
+    def review_view(self):
+        return self.review_views[max(self.angles.currentIndex(), 0)]
 
     def button(self,text,fn,name=None):
         b = QPushButton(text)
@@ -277,7 +286,7 @@ class MainWindow(QMainWindow):
         split = QSplitter(Qt.Orientation.Horizontal)
         panel = QFrame()
         panel.setObjectName("panel")
-        p = QVBoxLayout(panel)
+        p = QGridLayout(panel)
         row = QHBoxLayout()
         self.mode = QLabel("REVIEW / READY")
         self.mode.setObjectName("badge")
@@ -285,21 +294,35 @@ class MainWindow(QMainWindow):
         row.addStretch()
         self.angles = QComboBox()
         self.angles.currentIndexChanged.connect(self.switch_angle)
-        self.angles.setToolTip("Switch angle at the same replay time (keys 1 / 2)")
+        self.angles.setToolTip("Select the angle for frame stepping, clip marks and zoom")
         row.addWidget(self.angles)
-        self.fullscreen_button = self.button("Fullscreen [F11]",self.toggle_picture_fullscreen)
-        self.fullscreen_button.setToolTip("Fullscreen replay picture · double-click or F11 to toggle · Esc to exit")
+        self.split_button = self.button("Side by side", self.sync_views)
+        self.split_button.setCheckable(True)
+        row.addWidget(self.split_button)
+        self.fullscreen_button = self.button("Fullscreen",self.toggle_picture_fullscreen)
         row.addWidget(self.fullscreen_button)
         self.frame_label = QLabel("Frame —")
         row.addWidget(self.frame_label)
-        p.addLayout(row)
-        self.review_view = VideoView("Connect a camera and start recording\nor open a saved session")
-        self.review_view.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.review_view.doubleClicked.connect(self.toggle_picture_fullscreen)
-        self.review_view.rightClicked.connect(self.toggle_controls)
-        self.review_view.setToolTip("Double-click or press F11 for fullscreen replay. Esc returns to the controls.")
-        p.addWidget(self.review_view,1)
+        p.addLayout(row, 0, 0, 1, 2)
+        p.setRowStretch(1, 1)
+        p.setColumnStretch(0, 1)
         self.review_layout = p
+        self.review_views, self.view_badges = [], []
+        for i in range(2):
+            view = VideoView("Connect a camera and start recording\nor open a saved session")
+            view.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            view.doubleClicked.connect(self.toggle_picture_fullscreen)
+            view.rightClicked.connect(self.toggle_controls)
+            view.selected.connect(lambda i=i: self.select_angle(i))
+            view.setToolTip("Click to select an angle. Double-click to toggle fullscreen.")
+            badge = QLabel(view)
+            badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            badge.move(8, 8)
+            badge.hide()
+            self.view_badges.append(badge)
+            self.review_views.append(view)
+            p.addWidget(view, 1, i)
+            view.setVisible(i == 0)
         split.addWidget(panel)
         side = QWidget()
         p = QVBoxLayout(side)
@@ -315,9 +338,10 @@ class MainWindow(QMainWindow):
             p.addWidget(info)
             self.live_views.append(view)
             self.camera_infos.append(info)
-        help_text = QLabel("1 / 2  Angle · ← / →  Frame\nSpace  Play/pause · L  Live\nI / O  Mark In/Out · C  Centered clip\nF11  Fullscreen · Z  Zoom · Esc  Return")
-        help_text.setObjectName("muted")
-        p.addWidget(help_text)
+        self.help_text = QLabel()
+        self.help_text.setObjectName("muted")
+        self.help_text.setWordWrap(True)
+        p.addWidget(self.help_text)
         self.path_label = QLabel("Folder: "+self.root.name)
         self.path_label.setToolTip(str(self.root))
         self.path_label.setFixedHeight(18)
@@ -375,7 +399,6 @@ class MainWindow(QMainWindow):
         self.speed.currentIndexChanged.connect(self.change_speed)
         row.addWidget(self.speed)
         self.delay_button = self.button("Delay", self.go_delayed)
-        self.delay_button.setToolTip("Follow the recording with the configured delay [D]")
         row.addWidget(self.delay_button)
         self.live_button = self.button("● LIVE",self.go_live,"live")
         row.addWidget(self.live_button)
@@ -386,8 +409,8 @@ class MainWindow(QMainWindow):
         cp = QVBoxLayout(clips_panel)
         cp.setSpacing(7)
         row = QHBoxLayout()
-        self.in_button = self.button("Set In [I]",self.set_in)
-        self.out_button = self.button("Set Out [O]",self.set_out)
+        self.in_button = self.button("Set In",self.set_in)
+        self.out_button = self.button("Set Out",self.set_out)
         row.addWidget(self.in_button)
         row.addWidget(self.out_button)
         self.mark_label = QLabel("In —   Out —")
@@ -409,7 +432,7 @@ class MainWindow(QMainWindow):
         self.short_duration.setSuffix(" s")
         self.short_duration.setToolTip("Total centered clip length: half before and half after the replay point")
         row.addWidget(self.short_duration)
-        self.center_button = self.button("Centered clip [C]",self.create_centered)
+        self.center_button = self.button("Centered clip",self.create_centered)
         row.addWidget(self.center_button)
         cp.addLayout(row)
         row = QHBoxLayout()
@@ -459,6 +482,8 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout(actions)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
+        self.fullscreen_split = self.button("Both", self.toggle_split)
+        row.addWidget(self.fullscreen_split)
         self.angle_buttons = []
         for i in range(2):
             angle = self.button(f"Angle {i+1}", lambda checked=False, i=i: self.select_angle(i))
@@ -466,10 +491,9 @@ class MainWindow(QMainWindow):
             angle.setAutoExclusive(True)
             self.angle_buttons.append(angle)
             row.addWidget(angle)
-        self.zoom_button = self.button("Zoom 1× [Z]", self.cycle_zoom)
-        self.hide_controls_button = self.button("Hide [H]", self.toggle_controls)
-        self.hide_controls_button.setToolTip("Show or hide controls with H or a right-click on the picture")
-        self.exit_button = self.button("Exit [Esc]", self.exit_picture_fullscreen)
+        self.zoom_button = self.button("Zoom 1×", self.cycle_zoom)
+        self.hide_controls_button = self.button("Hide", self.toggle_controls)
+        self.exit_button = self.button("Exit", self.exit_picture_fullscreen)
         for button in (self.zoom_button, self.hide_controls_button, self.exit_button):
             row.addWidget(button)
         actions.hide()
@@ -485,8 +509,12 @@ class MainWindow(QMainWindow):
     def open_settings(self):
         if self.recording:
             return
-        dialog = SettingsDialog(self, self.preferences)
+        dialog = SettingsDialog(self, self.preferences, self.bindings)
         if dialog.exec():
+            self.bindings = dialog.shortcuts.values()
+            for name, key in self.bindings.items():
+                self.settings.setValue(f"shortcuts/{name}", key)
+            self.apply_keys()
             self.apply_preferences(dialog.preferences())
         dialog.deleteLater()
 
@@ -516,28 +544,78 @@ class MainWindow(QMainWindow):
         dialog.open()
 
     def _keys(self):
-        for key,fn in [("Space",self.toggle_play),("Left",lambda:self.step(-1)),
-                       ("Right",lambda:self.step(1)),("Shift+Left",lambda:self.jump(-5)),
-                       ("Shift+Right",lambda:self.jump(5)),("Home",lambda:self.seek(0)),
-                       ("End",self.go_end),("L",self.go_live),("D",self.go_delayed),("1",lambda:self.select_angle(0)),
-                       ("2",lambda:self.select_angle(1)),("I",self.set_in),("O",self.set_out),
-                       ("C",self.create_centered)]:
-            shortcut = QShortcut(QKeySequence(key),self)
-            # Do not intercept typing names or changing numeric fields.
-            def invoke(fn=fn):
-                if not isinstance(QApplication.focusWidget(), (QLineEdit,QSpinBox,QDoubleSpinBox)):
-                    fn()
-            shortcut.activated.connect(invoke)
-            self._shortcuts.append(shortcut)
+        callbacks = {
+            "play": self.toggle_play, "previous": lambda: self.step(-1), "next": lambda: self.step(1),
+            "back": lambda: self.jump(-5), "forward": lambda: self.jump(5),
+            "first": lambda: self.seek(0), "last": self.go_end, "live": self.go_live,
+            "delay": self.go_delayed, "record": self.record_button.click,
+            "angle1": lambda: self.select_angle(0), "angle2": lambda: self.select_angle(1),
+            "split": self.toggle_split, "markIn": self.set_in, "markOut": self.set_out,
+            "center": self.create_centered, "fullscreen": self.toggle_picture_fullscreen,
+            "exit": self.exit_picture_fullscreen, "zoom": self.cycle_zoom, "hide": self.toggle_controls,
+        }
+        for name, callback in callbacks.items():
+            shortcut = QShortcut(self)
+            shortcut.setAutoRepeat(name in ("previous", "next", "back", "forward"))
+            shortcut.activated.connect(callback)
+            self._shortcuts[name] = shortcut
+        self.apply_keys()
         QApplication.instance().focusChanged.connect(self.focus_changed)
-        # These remain active while editing a name or number. In fullscreen,
-        # the same main window owns all replay shortcuts and the video widget.
-        self.fullscreen_shortcut = QShortcut(QKeySequence("F11"),self)
-        self.fullscreen_shortcut.setAutoRepeat(False)
-        self.fullscreen_shortcut.activated.connect(self.toggle_picture_fullscreen)
-        self.exit_fullscreen_shortcut = QShortcut(QKeySequence("Escape"),self)
-        self.exit_fullscreen_shortcut.setAutoRepeat(False)
-        self.exit_fullscreen_shortcut.activated.connect(self.exit_picture_fullscreen)
+
+    def key_label(self, name):
+        return self._shortcuts[name].key().toString(QKeySequence.SequenceFormat.NativeText)
+
+    def label_button(self, button, label, name):
+        key = self.key_label(name)
+        button.setText(f"{label} [{key}]" if key and len(key) <= 5 else label)
+        action = ACTIONS[name][0]
+        button.setToolTip(f"{action}  ·  {key}" if key else action)
+
+    def apply_keys(self):
+        for name, shortcut in self._shortcuts.items():
+            shortcut.setKey(QKeySequence(self.bindings[name]))
+        self.focus_changed(None, QApplication.focusWidget())
+        for button, label, name in (
+            (self.fullscreen_button, "Fullscreen", "fullscreen"), (self.split_button, "Side by side", "split"),
+            (self.in_button, "Set In", "markIn"), (self.out_button, "Set Out", "markOut"),
+            (self.center_button, "Centered clip", "center"), (self.hide_controls_button, "Hide", "hide"),
+            (self.exit_button, "Exit", "exit"), (self.zoom_button, "Zoom 1×", "zoom"),
+        ):
+            self.label_button(button, label, name)
+        for button, name in zip([*self.review_buttons, self.live_button, self.record_button],
+                                ("first", "back", "previous", "play", "next", "forward", "live", "record")):
+            key = self.key_label(name)
+            action = ACTIONS[name][0]
+            button.setToolTip(f"{action}  ·  {key}" if key else action)
+
+        def k(name):
+            return self.key_label(name) or "—"
+
+        self.help_text.setText(
+            f"{k('angle1')} / {k('angle2')}  Angle · {k('split')}  Side by side\n"
+            f"{k('previous')} / {k('next')}  Frame · {k('play')}  Play/pause\n"
+            f"{k('markIn')} / {k('markOut')}  In/Out · {k('center')}  Centered clip\n"
+            f"{k('fullscreen')}  Fullscreen · {k('zoom')}  Zoom · {k('exit')}  Return")
+
+    def toggle_split(self):
+        self.split_button.click()
+
+    def sync_views(self):
+        split = self.split_button.isChecked()
+        active = max(0, self.angles.currentIndex())
+        self.fullscreen_split.setText("Single" if split else "Both")
+        self.fullscreen_split.setToolTip(self.split_button.toolTip())
+        grid = self._fullscreen_page.layout() if self._fullscreen_page else self.review_layout
+        for i, (view, badge) in enumerate(zip(self.review_views, self.view_badges)):
+            grid.setColumnStretch(i, int(split or i == active))
+            view.setVisible(split or i == active)
+            badge.setVisible(split)
+            color = "#166951" if i == active else "#243645"
+            badge.setStyleSheet(f"background: {color}; color: white; padding: 4px 8px; border-radius: 4px;")
+            badge.setText(f"Angle {i+1}")
+            badge.adjustSize()
+        self.label_button(self.zoom_button, f"Zoom {self.review_view.zoom}×", "zoom")
+        self.tick_review()
 
     def toggle_picture_fullscreen(self):
         if self._fullscreen_page is not None:
@@ -549,31 +627,28 @@ class MainWindow(QMainWindow):
         self._window_state = self.windowState()
         self._window_minimum = self.minimumSize()
         self._status_was_visible = self.statusBar().isVisible()
-        self._review_style = self.review_view.styleSheet()
-        self._review_index = self.review_layout.indexOf(self.review_view)
         self._normal_page = self.takeCentralWidget()
         self._normal_page.hide()
         self._controls_index = self._normal_page.layout().indexOf(self.replay_controls)
         page = QWidget()
         page.setObjectName("fullscreenPicture")
         page.setStyleSheet("QWidget#fullscreenPicture { background: black; }")
-        layout = QVBoxLayout(page)
+        layout = QGridLayout(page)
         layout.setContentsMargins(0,0,0,0)
         layout.setSpacing(0)
-        self.review_view.setStyleSheet("QLabel#video { background: black; border: none; border-radius: 0px; }")
-        layout.addWidget(self.review_view, 1)
-        layout.addWidget(self.replay_controls)
+        layout.setRowStretch(0, 1)
+        for i, view in enumerate(self.review_views):
+            view.setStyleSheet("QLabel#video { background: black; border: none; border-radius: 0px; }")
+            view.setToolTip("")
+            layout.addWidget(view, 0, i)
+        layout.addWidget(self.replay_controls, 1, 0, 1, 2)
         self.replay_controls.setContentsMargins(12, 4, 12, 10)
         self.sync_label.hide()
         self.fullscreen_actions.show()
         self._fullscreen_page = page
         self.update_enabled()
-        self._review_tooltip = self.review_view.toolTip()
-        self.review_view.setToolTip("")
-        for key, action in [("Z", self.cycle_zoom), ("H", self.toggle_controls)]:
-            shortcut = QShortcut(QKeySequence(key), page)
-            shortcut.setAutoRepeat(False)
-            shortcut.activated.connect(action)
+        self.sync_views()
+        self.focus_changed(None, None)
         self.picture_hint = QLabel(page)
         self.picture_hint.setStyleSheet("background: #17232e; color: #e4edf5; border-radius: 6px; padding: 8px 12px;")
         self.picture_hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -602,7 +677,7 @@ class MainWindow(QMainWindow):
             return
         if self.replay_controls.isVisible():
             self.replay_controls.hide()
-            self.show_picture_hint("Controls hidden  ·  Press H or right-click to show")
+            self.show_picture_hint("Controls hidden  ·  Right-click to show")
         else:
             self.picture_hint.hide()
             self.replay_controls.show()
@@ -614,28 +689,28 @@ class MainWindow(QMainWindow):
         zoom = self.review_view.zoom
         self.review_view.set_zoom(1 if zoom == 4 else zoom * 2)
         zoom = self.review_view.zoom
-        self.zoom_button.setText(f"Zoom {zoom}× [Z]")
+        self.label_button(self.zoom_button, f"Zoom {zoom}×", "zoom")
         self.show_picture_hint(f"{zoom}×  ·  Drag to pan" if zoom > 1 else "1×  ·  Full picture")
 
     def exit_picture_fullscreen(self):
         if self._fullscreen_page is None:
             return
         page = self.takeCentralWidget()
-        page.layout().removeWidget(self.review_view)
-        self.review_view.set_zoom(1)
-        self.zoom_button.setText("Zoom 1× [Z]")
+        for i, view in enumerate(self.review_views):
+            view.set_zoom(1)
+            view.setToolTip("Click to select an angle. Double-click to toggle fullscreen.")
+            view.setStyleSheet("")
+            self.review_layout.addWidget(view, 1, i)
         self.fullscreen_actions.hide()
         self.sync_label.show()
         self.replay_controls.setContentsMargins(0, 0, 0, 0)
         self._normal_page.layout().insertWidget(self._controls_index, self.replay_controls)
         self.replay_controls.show()
-        self.review_view.setToolTip(self._review_tooltip)
-        self.review_view.setStyleSheet(self._review_style)
-        self.review_layout.insertWidget(self._review_index,self.review_view,1)
         self.setCentralWidget(self._normal_page)
         self._normal_page.show()
-        self.review_view.show()
         self._fullscreen_page = None
+        self.sync_views()
+        self.focus_changed(None, None)
         page.deleteLater()
         self.setMinimumSize(self._window_minimum)
         self.setWindowState(self._window_state)
@@ -646,8 +721,10 @@ class MainWindow(QMainWindow):
 
     def focus_changed(self, old, new):
         typing = isinstance(new, (QLineEdit,QSpinBox,QDoubleSpinBox))
-        for shortcut in self._shortcuts:
-            shortcut.setEnabled(not typing)
+        for name, shortcut in self._shortcuts.items():
+            global_key = (name, self.bindings[name]) in (("fullscreen", "F11"), ("exit", "Esc"))
+            in_context = name not in ("zoom", "hide", "exit") or self._fullscreen_page is not None
+            shortcut.setEnabled(in_context and (not typing or global_key))
 
     def populate_sources(self,found):
         for combo in (self.sources,self.sources2):
@@ -692,6 +769,8 @@ class MainWindow(QMainWindow):
         self.delay_button.setVisible(self.recording and self.preferences.delay > 0)
         self.delay_button.setEnabled(any_frames)
         self.angles.setEnabled(len(self.stores)>1 and not busy)
+        self.split_button.setEnabled(len(self.stores) == 2 and not busy)
+        self.fullscreen_split.setEnabled(self.split_button.isEnabled())
         self.fullscreen_button.setEnabled(not busy)
         if self._fullscreen_page is not None:
             self.zoom_button.setEnabled(self.review_view._original is not None)
@@ -816,7 +895,7 @@ class MainWindow(QMainWindow):
         self.transport = Transport()
         self.transport.speed = self.speed.currentData()
         self.mark_in = self.mark_out = None
-        self._last_review = -1
+        self._last_review = [-1, -1]
         if errors:
             self.report("Could not close all tracks: "+"; ".join(errors))
 
@@ -826,18 +905,23 @@ class MainWindow(QMainWindow):
         self.store = stores[0]
         self.transport.attach(self.store, live=live, tracks=stores,
                               live_delay=self.preferences.delay if live else 0)
-        self.delay_button.setText(f"Delay {self.preferences.delay} s [D]")
+        self.label_button(self.delay_button, f"Delay {self.preferences.delay} s", "delay")
         self.angles.blockSignals(True)
         self.angles.clear()
         self.export_angles.clear()
         for i in range(len(stores)):
-            self.angles.addItem(f"Angle {i+1}  [{i+1}]")
+            self.angles.addItem(f"Angle {i+1}")
             self.export_angles.addItem(f"Export angle {i+1}",[i])
         if len(stores)>1:
             self.export_angles.addItem("Both angles",list(range(len(stores))))
         self.angles.setCurrentIndex(0)
         self.angles.blockSignals(False)
-        self.review_view.clear_frame("Waiting for recorded frames…")
+        if len(stores) < 2:
+            self.split_button.setChecked(False)
+        for view in self.review_views:
+            view.clear_frame("Waiting for recorded frames…")
+            view.set_zoom(1)
+        self.sync_views()
         self._clip_signature = None
         self._selected_clip_id = None
         self.refresh_clips()
@@ -850,9 +934,7 @@ class MainWindow(QMainWindow):
         if 0<=index<len(self.stores):
             self.store = self.stores[index]
             self.transport.switch_store(self.store,time.monotonic())
-            self._last_review = -1
-            self.review_view.clear_frame("Waiting for frames from this angle…")
-            self.tick_review()
+            self.sync_views()
 
     def toggle_recording(self):
         if self.hardware_dialog is not None:
@@ -1197,36 +1279,50 @@ class MainWindow(QMainWindow):
                 and self.export_job is None and self.hardware_dialog is None):
             self.close()
 
+    def draw_angle(self, i, index):
+        store, view = self.stores[i], self.review_views[i]
+        position = self.transport.position
+        count = len(store)
+        number = i + 1
+        if not count or store.in_gap(index, position):
+            self._last_review[i] = -1
+            self.view_badges[i].setText(f"Angle {number}")
+            self.view_badges[i].adjustSize()
+            text = f"Angle {number} offline at this time" if count else "No recorded frames available for this angle"
+            view.clear_frame(text)
+            return "Frame —", text
+
+        if index != self._last_review[i]:
+            self._last_review[i] = index
+            try:
+                view.set_frame(store.read_frame(index))
+            except Exception as exc:
+                self.pause()
+                view.clear_frame("Cannot display frame")
+                self.report(f"Cannot display angle {number}, frame {index+1}: {exc}")
+        current = store.timestamp(index)
+        outside = position < store.timestamp(0) or position > store.timestamp(count-1)
+        offset = f"{(current-position)*1000:+.0f} ms"
+        if self.split_button.isChecked():
+            badge = self.view_badges[i]
+            note = " · Out of range" if outside and abs(current-position) > .1 else ""
+            badge.setText(f"Angle {number}  ·  {offset}{note}")
+            badge.adjustSize()
+        suffix = " · outside this angle's recorded range" if outside else ""
+        return f"Frame {index+1:,} / {count:,}", f"Angle {number} frame: {clock(current)} · offset {offset}{suffix}"
+
     def tick_review(self):
         if self.store is None:
             return
         index = self.transport.tick(time.monotonic())
         count = len(self.store)
         angle = self.angles.currentIndex()+1
-        if count and self.store.in_gap(index, self.transport.position):
-            self._last_review = -1
-            self.review_view.clear_frame(f"Angle {angle} offline at this time")
-            self.frame_label.setText("Frame —")
-            self.sync_label.setText(f"Angle {angle} · Camera disconnected")
-        elif count:
-            if index!=self._last_review:
-                try:
-                    frame = self.store.read_frame(index)
-                    self.review_view.set_frame(frame)
-                    self._last_review = index
-                except Exception as exc:
-                    self.pause()
-                    self._last_review = index
-                    self.report(f"Cannot display angle {angle}, frame {index+1}: {exc}")
-            current = self.store.timestamp(index)
-            outside = self.transport.position<self.store.timestamp(0) or self.transport.position>self.store.timestamp(count-1)
-            suffix = " · outside this angle's recorded range" if outside else ""
-            self.frame_label.setText(f"Frame {index+1:,} / {count:,}")
-            self.sync_label.setText(f"Angle {angle} frame: {clock(current)} · offset {(current-self.transport.position)*1000:+.0f} ms{suffix}")
-        else:
-            self.review_view.clear_frame("No recorded frames available for this angle")
-            self.frame_label.setText("Frame —")
-            self.sync_label.setText(f"Angle {angle}: no frames recorded")
+        frame_label, timing = self.draw_angle(angle-1, index)
+        self.frame_label.setText(frame_label)
+        self.sync_label.setText(timing)
+        if self.split_button.isChecked() and len(self.stores) == 2:
+            other = 2 - angle
+            self.draw_angle(other, self.stores[other].nearest_index(self.transport.position))
         self.timeline.blockSignals(True)
         self.timeline.setMaximum(max(0,count-1))
         if not self.timeline.isSliderDown():
