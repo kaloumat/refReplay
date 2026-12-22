@@ -85,6 +85,14 @@ Different camera rates and frame counts are supported. If an angle has no
 frames, the review says so; outside its recorded range, the nearest boundary
 frame is shown with a warning. Playback can continue to the longer track's end.
 
+With two recorded angles, choose **Side by side** or press **S** to compare
+the same moment. Angle 1 stays on the left and angle 2 on the right. Each
+badge shows the difference between its frame timestamp and the shared clock.
+Click a picture or press **1** or **2** to select the angle for frame stepping,
+clips and zoom. Its badge turns green. Press **S** again to show only that angle.
+In fullscreen, **Both** and **Single** switch layouts. Each picture has its own
+zoom and pan position.
+
 Closing the app stops recording, saves pending clip ranges, cancels any export,
 and waits for background work to finish.
 
@@ -309,6 +317,12 @@ disk bandwidth; test your target setup before an event.
 
 ## Keyboard controls
 
+These are the default keys. Before recording, open **Settings → Keyboard
+shortcuts**, select a field and press a key or key combination. Clear the
+field to disable it. Each combination can control one action. Saving applies
+the new keys immediately. **Restore default keys** resets the whole list.
+Start / stop recording has no shortcut until you assign one.
+
 | Key | Action |
 | --- | --- |
 | Space | Pause live review, or play/pause recorded review |
@@ -318,6 +332,7 @@ disk bandwidth; test your target setup before an event.
 | L | Follow the latest recorded frame |
 | D | Restore the configured delay during recording |
 | 1 / 2 | Switch recorded angle at the same replay time |
+| S | Toggle side-by-side replay with two angles |
 | I / O | Set clip In / Out at the current session time |
 | C | Create centered clip with the selected total Length |
 | F11 / double-click replay picture | Enter or leave fullscreen replay |
@@ -399,6 +414,7 @@ Windows/macOS backends and event-length performance need target-machine testing.
 | `clips.py` | Marked/centered clip ranges, persistence, future-footage finalization |
 | `export.py` | Independent snapshots, timestamp resampling, background export, validation |
 | `settings.py` | Recording preferences and Settings dialog |
+| `shortcuts.py` | Keyboard bindings and shortcut editor |
 | `app.py` | Desktop UI, recording/replay controls, clip selection, export progress |
 
 API references: [Qt for Python](https://doc.qt.io/qtforpython-6/) and
