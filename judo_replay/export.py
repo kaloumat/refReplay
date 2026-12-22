@@ -12,6 +12,7 @@ import uuid
 import cv2
 import numpy as np
 
+from .storage import in_camera_gap
 from .video import VideoReader
 
 
@@ -26,11 +27,12 @@ class TrackSnapshot:
     entries: tuple
     angle: int
     avc_config: bytes | None = None
+    gaps: frozenset = frozenset()
 
     @classmethod
     def capture(cls, store, angle):
         times, entries = store.snapshot()
-        return cls(store.path, times, entries, angle, store.avc_config)
+        return cls(store.path, times, entries, angle, store.avc_config, store.gaps)
 
 
 def nearest(times, stamp):
@@ -145,13 +147,21 @@ class ExportJob(threading.Thread):
                         if not writer.isOpened():
                             raise OSError(f"Cannot open {self.container.upper()} encoder. Try AVI / MJPEG or check output permissions.")
                         cached_frame = fit_frame(first, size)
+                        offline = None
                         for i, stamp in enumerate(sample_times(start,end,self.fps)):
                             self.check_cancel()
                             index = nearest(track.times,stamp)
                             if index != cached_index:
                                 cached_frame = fit_frame(read(index), size)
                                 cached_index = index
-                            writer.write(cached_frame)
+                            if in_camera_gap(track.times, track.gaps, index, stamp):
+                                if offline is None:
+                                    offline = np.zeros_like(cached_frame)
+                                    cv2.putText(offline, f"Angle {track.angle+1} offline", (width//10, height//2),
+                                                cv2.FONT_HERSHEY_SIMPLEX, width/360, (220,220,220), max(1,width//450))
+                                writer.write(offline)
+                            else:
+                                writer.write(cached_frame)
                             self.progress = round(90*(n+(i+1)/count)/len(self.tracks))
                     finally:
                         if writer is not None:

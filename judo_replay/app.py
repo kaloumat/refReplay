@@ -1,5 +1,5 @@
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 import sys
 import time
@@ -17,6 +17,16 @@ from .hardware_dialog import HardwareDialog
 from .playback import Transport
 from .settings import RecordingPreferences, SettingsDialog
 from .storage import create_session_tracks, open_session_tracks
+
+RETRY_SECONDS = 2.
+
+
+@dataclass
+class Reconnect:
+    angle: int
+    expected_shape: tuple | None
+    retry_at: float | None
+
 
 STYLE = """
 QMainWindow, QWidget { background: #101820; color: #e4edf5; font-family: 'Segoe UI', 'DejaVu Sans'; font-size: 12px; }
@@ -177,6 +187,7 @@ class MainWindow(QMainWindow):
         self.store = self.book = self.session_path = None
         self.transport = Transport()
         self.recording = False
+        self._reconnect = None
         self.scan_job = self.load_job = self.export_job = None
         self.hardware_dialog = None
         self._load_path = None
@@ -640,16 +651,20 @@ class MainWindow(QMainWindow):
         if found:
             self.sources.setCurrentIndex(2)
 
+    def cameras_ready(self):
+        return bool(self.workers) and self._reconnect is None and not self._stopping and all(
+            w is not None and w.ready.is_set() and not w.finished.is_set() for w in self.workers)
+
     def update_enabled(self):
         busy = self.load_job is not None or self._shutdown or self.hardware_dialog is not None
         exporting = self.export_job is not None
         connected, scanning = bool(self.workers), self.scan_job is not None
-        ready = connected and all(w is not None and w.ready.is_set() and not w.finished.is_set() for w in self.workers)
+        ready = self.cameras_ready()
         for widget in (self.sources,self.sources2,self.scan_button,self.index_button):
             widget.setEnabled(not connected and not busy and not scanning)
         self.connect_button.setEnabled(not busy and not scanning and not self._stopping)
         self.connect_button.setText("Disconnect cameras" if connected else "Connect cameras")
-        self.record_button.setEnabled(ready and not busy and not self._stopping and (self.recording or not exporting))
+        self.record_button.setEnabled(self.recording or (ready and not busy and not exporting))
         self.record_button.setText("■ Stop recording" if self.recording else "● Start recording")
         self.open_button.setEnabled(not self.recording and not busy and not exporting)
         self.folder_button.setEnabled(not self.recording and not busy)
@@ -716,6 +731,8 @@ class MainWindow(QMainWindow):
             self.workers = [CaptureWorker(source) for source in sources]
             for i,w in enumerate(self.workers):
                 self.live_views[i].clear_frame("Opening camera…")
+                self.camera_infos[i].setStyleSheet("")
+                self.camera_infos[i].setText("Connecting…")
                 w.start()
             if len(sources)==1:
                 self.live_views[1].clear_frame("Second camera disabled")
@@ -723,10 +740,59 @@ class MainWindow(QMainWindow):
         self.update_enabled()
 
     def _stop_cameras(self):
-        self._stopping = True
+        self._stopping = bool(self.workers)
+        self._reconnect = None
         for w in self.workers:
             if w is not None:
                 w.stop_event.set()
+
+    def _begin_reconnect(self, i, worker):
+        worker.stop_recording()
+        _, frame = worker.snapshot()
+        shape = frame.shape if frame is not None and self.stores[i].avc_config is not None else None
+        self._reconnect = Reconnect(i, shape, time.monotonic() + RETRY_SECONDS)
+        self.live_views[i].clear_frame(f"Angle {i+1} offline")
+        self.camera_infos[i].setStyleSheet("color: #ffb078;")
+        self.camera_infos[i].setText("Reconnecting…")
+        message = f"Angle {i+1} offline. Recording continues on angle {2-i}."
+        try:
+            self.stores[i].mark_disconnect(i)
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+            message += f" Could not save the gap marker: {exc}"
+        self.statusBar().showMessage(message)
+        if self._fullscreen_page is not None:
+            self.show_picture_hint(message)
+        if self.transport.live and self.angles.currentIndex() == i:
+            self.select_angle(1-i)
+
+    def _poll_reconnect(self, retry, worker):
+        """Only open a replacement after the old thread has released its device."""
+        i = retry.angle
+        if worker.finished.is_set():
+            if retry.retry_at is None:
+                retry.retry_at = time.monotonic() + RETRY_SECONDS
+            if time.monotonic() >= retry.retry_at:
+                self.workers[i] = CaptureWorker(worker.source, worker.settings)
+                self._last_revision[i] = -1
+                retry.retry_at = None
+                self.workers[i].start()
+            return
+        if not worker.ready.is_set() or worker.stop_event.is_set():
+            return
+        if self.recording:
+            if retry.expected_shape and worker.snapshot()[1].shape != retry.expected_shape:
+                self.camera_infos[i].setText("Resolution changed · Retrying…")
+                worker.stop_event.set()
+                return
+            try:
+                worker.start_recording(self.stores[i], self._record_origin, self.preferences.recording_format)
+            except RuntimeError:
+                # The device disappeared again between readiness and attachment.
+                worker.stop_event.set()
+                return
+        self._reconnect = None
+        self.camera_infos[i].setStyleSheet("")
+        self.statusBar().showMessage(f"Angle {i+1} reconnected.", 5000)
 
     def _release_stores(self):
         errors = []
@@ -784,7 +850,7 @@ class MainWindow(QMainWindow):
         if self.recording:
             self.stop_recording()
             return
-        if self.export_job is not None or not self.workers or not all(w is not None and w.ready.is_set() and not w.finished.is_set() for w in self.workers):
+        if self.export_job is not None or not self.cameras_ready():
             return
         stores = []
         try:
@@ -794,9 +860,9 @@ class MainWindow(QMainWindow):
             fmt = self.preferences.recording_format
             fmt.check_support()
             path,stores = create_session_tracks(self.root, names, recording=asdict(fmt))
-            origin = time.monotonic()+.1
+            self._record_origin = time.monotonic()+.1
             for w,store in zip(self.workers,stores):
-                w.start_recording(store, origin, fmt)
+                w.start_recording(store, self._record_origin, fmt)
             self._attach(path,stores,ClipBook(path),live=True)
             self.recording = True
             self.statusBar().showMessage(f"Recording {len(stores)} angle(s) to {path}")
@@ -871,13 +937,15 @@ class MainWindow(QMainWindow):
             self.seek(len(self.store)-1)
 
     def go_live(self):
+        if self.recording and self._reconnect is not None:
+            self.select_angle(1-self._reconnect.angle)
         self.transport.live_delay = 0
         self.transport.live,self.transport.playing = True,False
 
     def go_delayed(self):
         if self.recording and self.preferences.delay:
+            self.go_live()
             self.transport.live_delay = self.preferences.delay
-            self.transport.live,self.transport.playing = True,False
 
     def toggle_play(self):
         if self.transport.live or self.transport.playing:
@@ -1037,18 +1105,27 @@ class MainWindow(QMainWindow):
         for i,w in enumerate(self.workers):
             if w is None:
                 continue
+            if self._reconnect is not None and self._reconnect.angle == i:
+                self._poll_reconnect(self._reconnect, w)
+                continue
             rev,frame = w.snapshot()
             if frame is not None and rev!=self._last_revision[i]:
                 self.live_views[i].set_frame(frame)
                 self._last_revision[i] = rev
                 self.camera_infos[i].setText(f"{frame.shape[1]} × {frame.shape[0]} / {w.measured_fps:.1f} fps measured")
             if w.finished.is_set():
+                if (self.recording and not self._stopping and not w.write_failed
+                        and self._reconnect is None and len(self.workers) == 2
+                        and not self.workers[1-i].finished.is_set()):
+                    self._begin_reconnect(i, w)
+                    continue
                 if self.recording:
                     self.stop_recording()
-                if w.error:
-                    errors.append(f"Angle {i+1}: {w.error}")
+                if not self._stopping:
+                    errors.append(f"Angle {i+1}: {w.error or 'Camera disconnected.'}")
                     self._stop_cameras()
                 self.workers[i] = None
+                self.camera_infos[i].setStyleSheet("")
                 self.camera_infos[i].setText("Disconnected · last preview")
         if self.workers and all(w is None for w in self.workers):
             self.workers = []
@@ -1071,6 +1148,8 @@ class MainWindow(QMainWindow):
                     self.statusBar().showMessage(f"Exported {len(job.outputs)} video(s) to {job.directory}."+(" Some angles trimmed to available footage; see export metadata." if trimmed else ""))
         self.play_button.setText("Ⅱ Pause" if self.transport.live or self.transport.playing else "▶ Play")
         self.record_badge.setText("● RECORDING" if self.recording else "● NOT RECORDING")
+        if self.recording and self._reconnect is not None:
+            self.record_badge.setText(f"● REC · ANGLE {2-self._reconnect.angle} ONLY")
         self.record_badge.setStyleSheet("color: #ff7c8b" if self.recording else "color: #8fa4b6")
         self.update_enabled()
         if (self._shutdown and not self.workers and self.load_job is None
@@ -1083,7 +1162,12 @@ class MainWindow(QMainWindow):
         index = self.transport.tick(time.monotonic())
         count = len(self.store)
         angle = self.angles.currentIndex()+1
-        if count:
+        if count and self.store.in_gap(index, self.transport.position):
+            self._last_review = -1
+            self.review_view.clear_frame(f"Angle {angle} offline at this time")
+            self.frame_label.setText("Frame —")
+            self.sync_label.setText(f"Angle {angle} · Camera disconnected")
+        elif count:
             if index!=self._last_review:
                 try:
                     frame = self.store.read_frame(index)

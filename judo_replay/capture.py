@@ -119,6 +119,7 @@ class CaptureWorker(threading.Thread):
         self.stop_event = threading.Event()
         self.ready, self.finished = threading.Event(), threading.Event()
         self.error = None
+        self.write_failed = False
         self._frame_lock, self._record_lock = threading.Lock(), threading.Lock()
         self._latest, self._revision, self._store = None, 0, None
         self._origin, self.measured_fps = 0., 0.
@@ -163,15 +164,20 @@ class CaptureWorker(threading.Thread):
                 else:
                     ok, frame = cap.read()
                     if not ok or frame is None:
-                        raise RuntimeError("Camera stopped delivering frames. Recording stopped.")
+                        raise RuntimeError("Camera stopped delivering frames.")
                 acquired = time.monotonic()
                 with self._record_lock:
                     if self._store is not None and acquired >= self._origin:
-                        if acquired-disk_checked >= 1:
-                            if shutil.disk_usage(self._store.path.parent).free < self.settings.minimum_free_bytes:
-                                raise OSError("Less than 200 MiB free; recording stopped.")
-                            disk_checked = acquired
-                        self._format.write(self._store, frame, acquired-self._origin)
+                        try:
+                            if acquired-disk_checked >= 1:
+                                if shutil.disk_usage(self._store.path.parent).free < self.settings.minimum_free_bytes:
+                                    raise OSError("Less than 200 MiB free; recording stopped.")
+                                disk_checked = acquired
+                            self._format.write(self._store, frame, acquired-self._origin)
+                        except Exception:
+                            # A failed write can leave a partial record. Never resume this writer.
+                            self.write_failed = True
+                            raise
                 with self._frame_lock:
                     self._latest, self._revision = frame, self._revision+1
                 self.ready.set()
@@ -182,9 +188,11 @@ class CaptureWorker(threading.Thread):
         except Exception as exc:
             self.error = str(exc)
         finally:
-            if cap is not None:
-                cap.release()
-            self.finished.set()
+            try:
+                if cap is not None:
+                    cap.release()
+            finally:
+                self.finished.set()
 
 
 def demo_frame(index, angle=1):

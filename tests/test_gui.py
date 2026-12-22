@@ -90,7 +90,7 @@ def test_gui_marks_centered_clip_export_while_recording_and_reopen(window,tmp_pa
     assert not errors
 
 
-def test_pending_trim_on_stop_and_pair_failure(window):
+def test_pending_trim_when_remaining_camera_fails(window):
     qt,w,errors=window
     connect_record(qt,w)
     w.go_live();w.tick();w.short_duration.setValue(10)
@@ -98,10 +98,120 @@ def test_pending_trim_on_stop_and_pair_failure(window):
     desired=w.selected_clip().end
     w.workers[1].error='Simulated camera disconnect'
     w.workers[1].stop_event.set()
+    wait_for(lambda:w._reconnect is not None,qt)
+    assert w.recording and w.record_button.isEnabled() and not errors
+    w.workers[0].error='Remaining camera disconnected'
+    w.workers[0].stop_event.set()
     wait_for(lambda:not w.workers,qt)
-    assert not w.recording and len(errors)==1 and 'Angle 2' in errors[0]
+    assert not w.recording and len(errors)==1 and 'Angle 1' in errors[0]
     assert w.selected_clip().end<desired
     assert w.selected_clip().status(w.stores,False)=='Ready'
+    assert all(s._writer is None for s in w.stores)
+
+
+@pytest.mark.parametrize("codec, angle", [("jpeg", 0), ("h264", 1)])
+def test_camera_failover_and_repeated_reconnect_on_same_clock(window, monkeypatch, codec, angle):
+    import numpy as np
+    from threading import Event
+    from judo_replay import capture
+    from judo_replay.storage import open_session_tracks
+
+    qt, w, errors = window
+    available = Event()
+    available.set()
+    attempts = []
+
+    class Camera:
+        def __init__(self, index):
+            attempts.append(index)
+
+        def isOpened(self):
+            return available.is_set()
+
+        def set(self, *args):
+            pass
+
+        def read(self):
+            time.sleep(.025)
+            return available.is_set(), np.full((120, 160, 3), 135, np.uint8)
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(capture, "open_camera", Camera)
+    monkeypatch.setattr(gui, "RETRY_SECONDS", .08)
+    w.apply_preferences(gui.RecordingPreferences(codec))
+    w.populate_sources([(7, "Test camera")])
+    w.sources.setCurrentIndex(w.sources.findData("demo" if angle else 7))
+    w.sources2.setCurrentIndex(w.sources2.findData(7 if angle else "demo-2"))
+    w.connect_camera()
+    wait_for(lambda: w.record_button.isEnabled(), qt)
+    w.record_button.click()
+    wait_for(lambda: min(map(len, w.stores)) >= 5, qt)
+    w.select_angle(angle)
+    if angle:
+        w.seek(1)
+    position = w.transport.position
+    survivor = w.workers[1-angle]
+    original = w.session_path
+    available.clear()
+    wait_for(lambda: w._reconnect is not None, qt)
+    counts = list(map(len, w.stores))
+    wait_for(lambda: len(attempts) >= 3 and len(w.stores[1-angle]) > counts[1-angle]+2, qt)
+    assert w.recording and w.record_button.isEnabled() and not errors
+    assert w.workers[1-angle] is survivor and len(w.stores[angle]) == counts[angle]
+    assert w.angles.currentIndex() == 1
+    if angle:
+        assert not w.transport.live and w.transport.position == position
+    assert w.live_views[angle]._original is None
+    available.set()
+    wait_for(lambda: len(w.stores[angle]) > counts[angle]+2, qt)
+    assert w.session_path == original and w._reconnect is None
+    assert w.workers[angle]._origin == survivor._origin and set(attempts) == {7}
+    w.record_button.click()
+    gap = counts[angle]
+    track = w.stores[angle]
+    stamp = (track.timestamp(gap-1) + track.timestamp(gap)) / 2
+    w.select_angle(angle)
+    w.transport.seek_time(stamp)
+    w.tick_review()
+    assert "offline" in w.review_view.text()
+    w.seek(gap)
+    w.tick_review()
+    assert w.review_view._original is not None
+    reopened = open_session_tracks(original)
+    try:
+        saved = reopened[angle]
+        assert saved.in_gap(saved.nearest_index(stamp), stamp)
+        assert not saved.in_gap(gap, saved.timestamp(gap))
+        assert saved.read_frame(gap).shape == (120, 160, 3)
+    finally:
+        for store in reopened:
+            store.close()
+    assert not errors
+
+
+def test_stop_during_reconnect_does_not_resume_recording(window, monkeypatch):
+    qt, w, errors = window
+    monkeypatch.setattr(gui, "RETRY_SECONDS", .25)
+    connect_record(qt, w)
+    w.workers[0].stop_event.set()
+    wait_for(lambda: w._reconnect is not None, qt)
+    w.record_button.click()
+    counts = list(map(len, w.stores))
+    wait_for(lambda: w._reconnect is None and w.record_button.isEnabled(), qt)
+    assert not w.recording and not errors
+    assert list(map(len, w.stores)) == counts and all(s._writer is None for s in w.stores)
+
+
+def test_write_failure_stops_both_inputs_without_retry(window, monkeypatch):
+    qt, w, errors = window
+    connect_record(qt, w)
+    def fail(*args):
+        raise OSError("Drive full")
+    monkeypatch.setattr(w.stores[1], "append", fail)
+    wait_for(lambda: not w.workers, qt)
+    assert not w.recording and w._reconnect is None and "Drive full" in errors[0]
     assert all(s._writer is None for s in w.stores)
 
 
