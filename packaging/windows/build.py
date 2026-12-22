@@ -1,4 +1,4 @@
-"""Reproducible Windows x64 setup build (Python >=3.11, pip, pefile, NSIS >=3.11)."""
+"""Build a Windows x64 installer or portable ZIP (Python >=3.11, pip, pefile, NSIS >=3.11)."""
 import argparse
 import hashlib
 import json
@@ -11,7 +11,7 @@ import tempfile
 import tomllib
 import urllib.request
 import uuid
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 HERE=Path(__file__).resolve().parent
 PROJECT=HERE.parents[1]
@@ -63,10 +63,30 @@ def dll_version(path):
  finally:pe.close()
 
 
+def build_portable(bundle, out, version, manifest):
+ # Use only the files in the original build manifest. The portable marker
+ # and instructions belong to this ZIP alone, never the installer payload.
+ output=out/f'TatamiReplay-{version}-Windows-x64-Portable.zip'
+ files={name:digest for name,digest in manifest.items() if name!='INSTALL-WINDOWS.txt'}
+ extras={'portable.flag':b'Tatami Replay portable\r\n',
+         'PORTABLE.txt':(HERE/'PORTABLE.txt').read_bytes()}
+ with ZipFile(output,'w',compression=ZIP_DEFLATED,compresslevel=6) as archive:
+  for name in files:
+   archive.write(bundle/name,'TatamiReplay/'+name)
+  for name,data in extras.items():
+   archive.writestr('TatamiReplay/'+name,data)
+   files[name]=hashlib.sha256(data).hexdigest()
+  archive.writestr('TatamiReplay/FILES.sha256.json',json.dumps(files,indent=2))
+ output.with_suffix('.zip.sha256').write_text(sha(output)+'  '+output.name+'\n')
+ print(f'Created {output} ({output.stat().st_size:,} bytes)',flush=True)
+
+
 def main():
  p=argparse.ArgumentParser(description=__doc__)
  p.add_argument('--work',type=Path,default=PROJECT/'build/windows')
  p.add_argument('--output',type=Path,default=PROJECT/'dist')
+ p.add_argument('--format',choices=('installer','portable','both'),default='installer',
+                help='Build setup, a self-contained portable ZIP, or both from the same runtime')
  p.add_argument('--makensis',default='makensis')
  p.add_argument('--python-source',choices=PYTHON_SOURCES,default='python.org',
                 help='Official CPython x64 distribution to download or reuse')
@@ -123,7 +143,16 @@ def main():
  for name,target in [('LICENSE','LICENSE.txt'),('README.md','README.md'),('VERIFICATION.md','VERIFICATION.md')]:
   shutil.copy2(PROJECT/name,bundle/target)
  for name in ('INSTALL-WINDOWS.txt','THIRD-PARTY.txt'):shutil.copy2(HERE/name,bundle/name)
- cmd=f'''@echo off\nsetlocal\nset "DIAG=%LOCALAPPDATA%\\TatamiReplay\\diagnostics.json"\n"%~dp0payload-{version}\\runtime\\python.exe" -B "%~dp0payload-{version}\\diagnostics.py" --output "%DIAG%"\nset "RESULT=%ERRORLEVEL%"\necho Diagnostic report: "%DIAG%"\npause\nexit /b %RESULT%\n'''
+ cmd=f'''@echo off
+setlocal
+set "DIAG=%LOCALAPPDATA%\\TatamiReplay\\diagnostics.json"
+if exist "%~dp0portable.flag" set "DIAG=%~dp0Data\\diagnostics.json"
+"%~dp0payload-{version}\\runtime\\python.exe" -B "%~dp0payload-{version}\\diagnostics.py" --output "%DIAG%"
+set "RESULT=%ERRORLEVEL%"
+echo Diagnostic report: "%DIAG%"
+pause
+exit /b %RESULT%
+'''
  (bundle/'Run diagnostics.cmd').write_text(cmd,newline='\r\n')
  env=os.environ.copy()
  if args.compiler_temp_shim:
@@ -139,6 +168,10 @@ def main():
  manifest={path.relative_to(bundle).as_posix():sha(path) for path in paths}
  (bundle/'FILES.sha256.json').write_text(json.dumps(manifest,indent=2))
  paths.append(bundle/'FILES.sha256.json')
+ if args.format in ('portable','both'):
+  build_portable(bundle,out,version,manifest)
+ if args.format=='portable':
+  return
  # Compile literal file entries instead of scanning directories during NSIS
  # compilation. Transient mmap backing files must never enter the setup payload.
  install=[];uninstall=[];previous=None

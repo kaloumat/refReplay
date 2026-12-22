@@ -1,0 +1,21 @@
+TATAMI REPLAY FOR WINDOWS X64
+
+1. Extract the entire ZIP into a writable folder on Windows 10 or 11.
+2. Keep TatamiReplay.exe, portable.flag and the payload folder together.
+3. Run TatamiReplay.exe. Python and the video libraries are included.
+
+No installation or administrator privileges are required. The executable
+is unsigned. Windows may show an unknown-publisher warning.
+
+The app saves preferences and keyboard shortcuts in Data\settings.ini.
+Recordings go to Data\recordings unless you choose a different location.
+Use a drive with enough free space and support for large files, such as
+an NTFS or exFAT drive. FAT32 limits each recording file to under 4 GiB.
+
+To move the app, close it and copy the entire TatamiReplay folder.
+To upgrade, extract the new ZIP separately and move the Data folder into
+the new copy. Back up recordings before removing an older copy.
+
+Run diagnostics.cmd tests the bundled runtime with synthetic camera input.
+Check Data\diagnostics.json for the results and Data\logs\startup.log for
+startup errors. See README.md for replay, recording and export controls.

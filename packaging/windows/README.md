@@ -1,13 +1,15 @@
-# Windows x64 installer build
+# Windows x64 installer and portable builds
 
 ## Automatic builds
 
 The [Windows installer workflow](https://github.com/kaloumat/refReplay/actions/workflows/windows-installer.yml)
 runs on pushes to `main`, tags beginning with `v` and **Run workflow**.
-The build uses the version in `pyproject.toml`. Each artifact ZIP contains the
-installer, SHA-256 checksum, build inputs, instructions and matching source.
-The second job downloads the artifact on Windows, checks its checksum, installs
-it silently and runs the launcher and bundled diagnostics. Use an artifact
+The build uses the version in `pyproject.toml` and uploads two artifacts.
+The installer ZIP contains setup, a SHA-256 checksum, build inputs, instructions
+and matching source. The portable ZIP contains the ready-to-run application.
+The second job checks both downloads on Windows. It verifies checksums, runs
+the portable launcher and diagnostics in a folder with spaces, then installs
+the other package silently and tests it independently. Use an artifact
 from a successful run. GitHub's artifact retention settings control how long
 it remains available.
 
@@ -27,6 +29,7 @@ Run from the project directory:
 ```sh
 python -m pip install pefile
 python packaging/windows/build.py --makensis /path/to/makensis
+python packaging/windows/build.py --format portable --makensis /path/to/makensis
 ```
 
 On Windows, pass the path to makensis.exe instead. The build downloads the
@@ -34,6 +37,13 @@ pinned Windows dependencies when absent. --work chooses a cache directory;
 --output chooses the destination for the compiled setup and SHA-256 file.
 Each build uses a fresh bundle tree, and creates literal file inclusion and
 uninstaller lists. The uninstaller never recursively removes user folders.
+
+`--format installer` is the default. Use `--format portable` for the
+standalone ZIP and SHA-256 file, or `--format both` to package the same
+runtime twice. NSIS also builds the native portable launcher. The portable
+ZIP adds `portable.flag`, `PORTABLE.txt` and its own file manifest. The
+launcher uses the adjacent `Data` folder for settings, logs, diagnostics
+and default recordings. Extract the whole ZIP to a writable directory.
 
 If the build host cannot access python.org, add `--python-source nuget` to
 use the Python Software Foundation's 64-bit CPython package from NuGet.

@@ -2,15 +2,22 @@
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
-Everything runs locally. This is the source project, not a bundled installer.
+Everything runs locally.
 
-## Download the Windows installer
+## Download for Windows
 
-Sign in to GitHub and open [Windows installer builds](https://github.com/kaloumat/refReplay/actions/workflows/windows-installer.yml).
-Select a successful run for the desired commit. Under **Artifacts**, download
-**TatamiReplay-Windows-x64** with that run number. Extract the ZIP, close any
-running copy of Tatami Replay and run the included `Setup.exe` file on an
-x64 Windows 10 or 11 PC. The installer is unsigned and includes Python.
+Sign in to GitHub and open [Windows builds](https://github.com/kaloumat/refReplay/actions/workflows/windows-installer.yml).
+Select a successful run for the desired commit. Under **Artifacts**, choose
+one of two downloads for Windows 10 or 11 x64. Both include Python and are
+unsigned. Close any running copy before starting another.
+
+* **Portable** — Extract the entire `TatamiReplay-…-Windows-x64-Portable.zip`
+  to a writable folder and run `TatamiReplay.exe`. No installation is required.
+  Keep `portable.flag` and the payload folder beside the launcher. Settings,
+  logs and default recordings live under `Data` in that folder. To upgrade,
+  extract a new copy separately and move your `Data` folder into it.
+* **Installer** — Download **TatamiReplay-Windows-x64** with the run number.
+  Extract the ZIP and run the included `Setup.exe` file.
 
 ## Install and run
 
@@ -116,8 +123,9 @@ finalizes the session. Previously captured frames remain available for review.
 
 ## Recording settings
 
-Open **Settings** before starting a recording. The choice is saved for your
-user account, applies to both angles and is locked while recording.
+Open **Settings** before starting a recording. The choice applies to both
+angles and is locked while recording. The portable copy saves preferences in
+`Data/settings.ini`. Installed copies use your user account.
 
 | Recording format | Stored image | Default replay |
 | --- | --- | --- |
@@ -360,7 +368,8 @@ Start / stop recording has no shortcut until you assign one.
 
 ## Session storage and recovery
 
-Default recordings are under `~/JudoReplay/recordings/`. Each session contains
+Recordings default to `Data/recordings/` in portable mode and
+`~/JudoReplay/recordings/` otherwise. Each session contains
 `session.json`, one or two tracks (`camera-1.flv` and optionally `camera-2.flv`
 for H.264, or `.jfr` files for JPEG/WebP) and `clips.json` once a clip is
 created. Keep the entire folder to reopen the recording and its clips.
