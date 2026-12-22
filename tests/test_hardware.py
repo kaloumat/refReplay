@@ -46,6 +46,7 @@ def test_two_angle_estimates_use_saved_bytes_and_input_rate(tmp_path, monkeypatc
     assert report.inputs == (((96, 64), 30, False), ((96, 64), 15, False))
     assert report.available == 10**9 - hardware.RESERVE
     assert [t.full_size for t in report.trials] == [True, True, True, False]
+    assert report.trials[1].encoder == "libx264"
     for trial in report.trials:
         assert not trial.error and trial.load > 0
         assert trial.total == sum(trial.hourly_bytes) > 0

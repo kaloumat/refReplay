@@ -1,4 +1,4 @@
-# Tatami Replay 0.13.0
+# Tatami Replay 0.14.0
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -122,7 +122,7 @@ user account, applies to both angles and is locked while recording.
 | Recording format | Stored image | Default replay |
 | --- | --- | --- |
 | JPEG · Original (default) | Full input resolution, quality 92 | Latest recorded frame |
-| FLV · H.264 high quality | Full resolution, lossy H.264 at CRF 17 | Latest recorded frame |
+| FLV · H.264 high quality | Full resolution, GPU H.264 or CPU x264 at CRF 17 | Latest recorded frame |
 | FLV · H.264 RGB lossless | Exact captured BGR pixels, CRF 0 | Latest recorded frame |
 | WebP · Adjustable resolution | Original or a long-side limit, quality 1–100 (default 35) | Latest recorded frame |
 
@@ -139,6 +139,24 @@ or a second image log. A player with FLV and H.264 support such as VLC can
 open these files individually. RGB lossless needs High 4:4:4 Predictive
 support. The clip export choices remain MP4 and AVI, both lossy even from
 a lossless source. Keep the original video if pixel fidelity matters.
+
+### Hardware acceleration
+
+Select **FLV · H.264 high quality** in **Settings → Recording**. The default
+**Automatic (GPU first)** tries NVIDIA NVENC, Intel Quick Sync and AMD AMF
+in order. You can also select a specific GPU encoder or **CPU · x264**.
+The app tests all camera resolutions together before recording starts.
+Wait for **RECORDING** before starting the match. If the selected hardware
+cannot deliver immediately replayable frames for every angle, the app uses
+x264 for the session. Odd frame dimensions also use x264 to avoid cropping.
+
+The recording header and **Hardware Check** show the encoder actually used.
+The GPU quality settings and x264 CRF can produce different file sizes and
+detail. Run a check on the target PC using typical camera movement. You can
+replay files on a different PC without the original GPU. RGB lossless, JPEG,
+WebP and clip exports keep their existing software encoders.
+
+### WebP and optional replay delay
 
 For **WebP**, set **WebP resolution** to **Original** to record the same
 dimensions as JPEG from each camera. To save space, limit the long side

@@ -1,5 +1,6 @@
 """Full-resolution H.264 in FLV, with one immediately readable tag per frame."""
-from dataclasses import dataclass
+from contextlib import ExitStack
+from dataclasses import dataclass, replace
 from fractions import Fraction
 import io
 import math
@@ -8,21 +9,24 @@ import av
 import numpy as np
 
 
+HARDWARE_ENCODERS = {
+    "h264_nvenc": "NVIDIA NVENC",
+    "h264_qsv": "Intel Quick Sync",
+    "h264_amf": "AMD AMF",
+}
+ENCODERS = {"auto": "Automatic (GPU first)", **HARDWARE_ENCODERS, "libx264": "CPU · x264"}
+
+
 @dataclass(frozen=True)
 class VideoFormat:
     codec: str
     crf: int
     container: str = "flv"
+    encoder: str = "libx264"
 
     def check_support(self):
         try:
-            with io.BytesIO() as data:
-                writer = VideoWriter(data, self)
-                writer.append(np.zeros((32, 32, 3), np.uint8), 0)
-                writer.finish()
-                data.seek(0)
-                with av.open(data, format="flv") as video:
-                    next(video.decode(video=0))
+            probe_encoders(self, [(32, 32)])
         except Exception as exc:
             raise RuntimeError("H.264 recording or playback unavailable. Check your PyAV "
                                "installation or choose another format in Settings.") from exc
@@ -32,9 +36,68 @@ class VideoFormat:
 
 
 H264 = VideoFormat("h264", 17)
-LOSSLESS = VideoFormat("h264rgb", 0)
+LOSSLESS = VideoFormat("h264rgb", 0, encoder="libx264rgb")
 VIDEO_FORMATS = {fmt.codec: fmt for fmt in (H264, LOSSLESS)}
 KEYFRAME_INTERVAL = 15
+
+
+def probe_encoders(profile, sizes):
+    """Keep all camera encoders open together to catch device session limits."""
+    with ExitStack() as stack:
+        for width, height in sizes:
+            data = stack.enter_context(io.BytesIO())
+            writer = VideoWriter(data, profile)
+            stack.callback(writer.finish)
+            image = np.zeros((height, width, 3), np.uint8)
+            for timestamp in (.021, .055):
+                writer.append(image, timestamp)
+            # Test the same live FLV index and low-latency decoder used by replay,
+            # before flushing the encoder or letting it write a trailer.
+            end = data.tell()
+            config, first, second = flv_tags(data, 0, end)
+            if not first[3] or (first[0], second[0]) != (.021, .055):
+                raise ValueError("Encoder changed the replay timestamps.")
+            reader = VideoReader(data, [(first[1], first[2], 0), (second[1], second[2], 0)], config)
+            if reader.read(1).shape != image.shape:
+                raise ValueError("Encoder changed the camera resolution.")
+            data.seek(end)
+
+
+def prepare_recording(profile, sizes):
+    """Select one concrete encoder for the whole session, before creating files."""
+    if profile.codec == H264.codec and profile.encoder != H264.encoder:
+        candidates = HARDWARE_ENCODERS if profile.encoder == "auto" else (profile.encoder,)
+        if all(w % 2 == h % 2 == 0 for w, h in sizes):
+            for name in candidates:
+                if name not in HARDWARE_ENCODERS:
+                    continue
+                candidate = replace(H264, encoder=name)
+                try:
+                    probe_encoders(candidate, sizes)
+                except (av.FFmpegError, OSError, RuntimeError, ValueError):
+                    # A compiled-in codec does not imply a compatible driver,
+                    # enough GPU sessions or support for zero-delay encoding.
+                    continue
+                return candidate
+        profile = H264
+    profile.check_support()
+    return profile
+
+
+def encoder_options(profile):
+    quality = str(profile.crf)
+    if profile.encoder == "h264_nvenc":
+        return {"preset": "p4", "tune": "ull", "rc": "constqp", "qp": quality,
+                "zerolatency": "1", "delay": "0", "rc-lookahead": "0"}
+    if profile.encoder == "h264_qsv":
+        return {"preset": "veryfast", "async_depth": "1", "look_ahead": "0",
+                "global_quality": quality}
+    if profile.encoder == "h264_amf":
+        return {"usage": "ultralowlatency", "quality": "balanced", "rc": "cqp",
+                "qp_i": quality, "qp_p": quality, "async_depth": "1"}
+    # A faster CPU preset trades compression efficiency for throughput on noisy RGB.
+    return {"preset": "ultrafast" if profile == LOSSLESS else "veryfast",
+            "tune": "zerolatency", "crf": quality}
 
 
 class VideoWriter:
@@ -49,21 +112,27 @@ class VideoWriter:
 
     def _start(self, width, height):
         rgb = self.profile == LOSSLESS
-        self.container = av.open(self.file, "w", format="flv", options={"flush_packets": "1"})
-        stream = self.container.add_stream("libx264rgb" if rgb else "libx264", rate=30)
-        self.stream = stream
+        with ExitStack() as cleanup:
+            container = av.open(self.file, "w", format="flv", options={"flush_packets": "1"})
+            cleanup.callback(container.close)
+            stream = container.add_stream(self.profile.encoder, rate=30)
+            self._configure(stream, width, height, rgb)
+            container.start_encoding()
+            self.container, self.stream = container, stream
+            cleanup.pop_all()
+
+    def _configure(self, stream, width, height, rgb):
         stream.width, stream.height = width, height
-        # 4:2:0 needs even dimensions. Never silently crop an odd-sized camera.
-        stream.pix_fmt = "bgr24" if rgb else ("yuv444p" if width % 2 or height % 2 else "yuv420p")
+        if self.profile.encoder in HARDWARE_ENCODERS:
+            stream.pix_fmt = "nv12"
+        else:
+            # 4:2:0 needs even dimensions. Never silently crop an odd-sized camera.
+            stream.pix_fmt = "bgr24" if rgb else ("yuv444p" if width % 2 or height % 2 else "yuv420p")
+            stream.codec_context.thread_count = 2
         stream.time_base = stream.codec_context.time_base = Fraction(1, 1000)
         stream.codec_context.max_b_frames = 0
-        stream.codec_context.thread_count = 2
         stream.gop_size = KEYFRAME_INTERVAL
-        # RGB lossless can be CPU-bound on noisy inputs. A faster preset
-        # trades some compression efficiency for throughput without changing pixels.
-        stream.options = {"preset": "ultrafast" if rgb else "veryfast",
-                          "tune": "zerolatency", "crf": str(self.profile.crf)}
-        self.container.start_encoding()
+        stream.options = encoder_options(self.profile)
 
     def append(self, frame, timestamp):
         if not math.isfinite(timestamp) or timestamp < self.last_timestamp:

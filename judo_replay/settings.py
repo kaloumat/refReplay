@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout
 
 from .capture import JPEG, WEBP
 from .shortcuts import DEFAULT_KEYS, ShortcutEditor
-from .video import H264, LOSSLESS, VIDEO_FORMATS
+from .video import ENCODERS, H264, LOSSLESS, VIDEO_FORMATS
 
 LABELS = {
     JPEG.codec: "JPEG  ·  Original",
@@ -25,11 +25,14 @@ class RecordingPreferences:
     delay: int = 0
     webp_max_edge: int | None = WEBP.max_edge
     warning_minutes: int = 15
+    encoder: str = "auto"
 
     @property
     def recording_format(self):
         if self.codec == WEBP.codec:
             return replace(WEBP, quality=self.webp_quality, max_edge=self.webp_max_edge)
+        if self.codec == H264.codec:
+            return replace(H264, encoder=self.encoder)
         return VIDEO_FORMATS.get(self.codec, JPEG)
 
     @property
@@ -58,9 +61,13 @@ class RecordingPreferences:
         limit = number("recording/webpMaxEdge", WEBP.max_edge, 0, max(WEBP_LIMITS))
         if limit not in WEBP_LIMITS:
             limit = WEBP.max_edge
+        encoder = settings.value("recording/encoder", cls.encoder)
+        if not isinstance(encoder, str) or encoder not in ENCODERS:
+            encoder = cls.encoder
         return cls(codec if isinstance(codec, str) and codec in LABELS else JPEG.codec,
                    number("recording/webpQuality", cls.webp_quality, 1, 100),
-                   delay, limit or None, number("recording/warningMinutes", cls.warning_minutes, 0, 180))
+                   delay, limit or None, number("recording/warningMinutes", cls.warning_minutes, 0, 180),
+                   encoder)
 
     def save(self, settings):
         settings.setValue("recording/codec", self.codec)
@@ -68,6 +75,7 @@ class RecordingPreferences:
         settings.setValue("recording/webpMaxEdge", self.webp_max_edge or 0)
         settings.setValue("recording/replayDelay", self.delay)
         settings.setValue("recording/warningMinutes", self.warning_minutes)
+        settings.setValue("recording/encoder", self.encoder)
         settings.sync()
 
 
@@ -96,6 +104,11 @@ class SettingsDialog(QDialog):
         layout.addWidget(self.description)
         self.form = QFormLayout()
         layout.addLayout(self.form)
+        self.encoder = QComboBox()
+        for key, name in ENCODERS.items():
+            self.encoder.addItem(name, key)
+        self.encoder.setCurrentIndex(self.encoder.findData(preferences.encoder))
+        self.form.addRow("H.264 encoder", self.encoder)
         self.resolution = QComboBox()
         for limit in WEBP_LIMITS:
             self.resolution.addItem(f"Up to {limit} px" if limit else "Original", limit)
@@ -139,12 +152,14 @@ class SettingsDialog(QDialog):
 
     def update_format(self):
         codec = self.codec.currentData()
+        self.form.setRowVisible(self.encoder, codec == H264.codec)
         self.form.setRowVisible(self.resolution, codec == WEBP.codec)
         self.form.setRowVisible(self.quality, codec == WEBP.codec)
         descriptions = {
             JPEG.codec: f"Full camera resolution at quality {JPEG.quality}. Higher disk usage.",
-            H264.codec: (f"Full resolution with efficient, lossy compression (CRF {H264.crf}). "
-                         "One FLV video per camera."),
+            H264.codec: ("Full resolution, lossy compression. One FLV video per camera. "
+                         "If the GPU cannot provide immediate replay for all inputs, "
+                         "recording falls back to CPU (x264, CRF 17)."),
             LOSSLESS.codec: ("Preserves every captured pixel. One FLV video per camera. "
                              "Noisy scenes may use more space than JPEG."),
             WEBP.codec: ("Original keeps the camera resolution, just like JPEG. "
@@ -156,4 +171,4 @@ class SettingsDialog(QDialog):
     def preferences(self):
         return RecordingPreferences(self.codec.currentData(), self.quality.value(),
                                     self.delay.value(), self.resolution.currentData() or None,
-                                    self.warning.value())
+                                    self.warning.value(), self.encoder.currentData())

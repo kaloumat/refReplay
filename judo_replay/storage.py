@@ -1,5 +1,6 @@
 """Live, indexed replay tracks. Version 1 stores images, version 2 stores H.264 video."""
 from bisect import bisect_right
+from dataclasses import replace
 from datetime import datetime, timezone
 import json
 import math
@@ -12,7 +13,7 @@ import uuid
 import cv2
 import numpy as np
 
-from .video import VIDEO_FORMATS, VideoReader, VideoWriter, flv_tags
+from .video import H264, HARDWARE_ENCODERS, VIDEO_FORMATS, VideoReader, VideoWriter, flv_tags
 
 MAGIC = b"JUDORPL1"
 HEADER = struct.Struct("<dI")
@@ -245,10 +246,14 @@ class VideoStore(IndexedTrack):
 def create_session_tracks(root, sources, *, recording=None):
     if not 1 <= len(sources) <= 2:
         raise ValueError("A session needs one or two cameras.")
+    profile = VIDEO_FORMATS.get(recording["codec"]) if recording else None
+    if profile and recording.get("encoder", profile.encoder) != profile.encoder:
+        if profile != H264 or recording["encoder"] not in HARDWARE_ENCODERS:
+            raise ValueError("Unsupported recording encoder.")
+        profile = replace(profile, encoder=recording["encoder"])
     now = datetime.now(timezone.utc)
     directory = Path(root) / (now.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
     directory.mkdir(parents=True)
-    profile = VIDEO_FORMATS.get(recording["codec"]) if recording else None
     extension = "flv" if profile else "jfr"
     manifest = {"format_version": 2 if profile else 1, "created_utc": now.isoformat(),
                 "clock": "seconds since recording start; monotonic acquisition timestamps",

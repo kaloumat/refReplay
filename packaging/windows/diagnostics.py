@@ -1,6 +1,6 @@
 """Check the installed runtime with synthetic footage; no camera is accessed."""
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 import os
 from pathlib import Path
@@ -20,11 +20,13 @@ def main():
         from PySide6.QtWidgets import QApplication,QLabel
         from judo_replay.storage import create_session_tracks,open_session_tracks
         from judo_replay.clips import range_clip
-        from judo_replay.video import H264, LOSSLESS
+        from judo_replay.video import H264, LOSSLESS, prepare_recording
         from judo_replay.export import ExportJob,TrackSnapshot
         app=QApplication([]);label=QLabel('Tatami Replay diagnostics');label.show();app.processEvents()
         assert not label.grab().isNull()
         result.update(qt_widgets=True,pyav=av.__version__,opencv=cv2.__version__,numpy=np.__version__,encoders={})
+        result['h264_auto_two_720p_inputs'] = prepare_recording(
+            replace(H264, encoder='auto'), [(1280, 720)] * 2).encoder
         with tempfile.TemporaryDirectory(prefix='TatamiReplay-check-') as folder:
             for profile in (H264, LOSSLESS):
                 profile.check_support()
