@@ -10,12 +10,13 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDia
     QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QProgressBar, QPushButton, QSizePolicy, QSlider, QSpinBox, QSplitter,
     QVBoxLayout, QWidget)
-from .capture import CaptureWorker, Job, discover_cameras
+from .capture import CaptureSettings, CaptureWorker, Job, discover_cameras
 from .clips import ClipBook, centered_clip, range_clip
 from .export import ExportJob, TrackSnapshot
 from .hardware_dialog import HardwareDialog
 from .playback import Transport
 from .settings import RecordingPreferences, SettingsDialog
+from .space import estimate, remaining_text, size_text
 from .storage import create_session_tracks, open_session_tracks
 
 RETRY_SECONDS = 2.
@@ -188,6 +189,8 @@ class MainWindow(QMainWindow):
         self.transport = Transport()
         self.recording = False
         self._reconnect = None
+        self._storage_warning = False
+        self._next_storage_update = 0.
         self.scan_job = self.load_job = self.export_job = None
         self.hardware_dialog = None
         self._load_path = None
@@ -346,7 +349,14 @@ class MainWindow(QMainWindow):
         controls.addLayout(row)
         self.sync_label = QLabel("Angle timing will appear here")
         self.sync_label.setObjectName("muted")
-        controls.addWidget(self.sync_label)
+        row = QHBoxLayout()
+        row.addWidget(self.sync_label, 1)
+        self.space_label = QLabel()
+        self.space_label.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.space_label.setToolTip("Estimated from up to 30 seconds of recording. Reserves 200 MiB.")
+        self.space_label.hide()
+        row.addWidget(self.space_label)
+        controls.addLayout(row)
         row = QHBoxLayout()
         self.review_buttons = []
         for text,fn in [("|◀ First",lambda:self.seek(0)),("−5 s",lambda:self.jump(-5)),
@@ -865,6 +875,9 @@ class MainWindow(QMainWindow):
                 w.start_recording(store, self._record_origin, fmt)
             self._attach(path,stores,ClipBook(path),live=True)
             self.recording = True
+            self._next_storage_update = 0.
+            self.update_storage()
+            self.space_label.show()
             self.statusBar().showMessage(f"Recording {len(stores)} angle(s) to {path}")
         except Exception as exc:
             for w in self.workers:
@@ -883,6 +896,8 @@ class MainWindow(QMainWindow):
             self.pause()  # Keep the displayed point, including on an early stop.
         self.transport.live_delay = 0
         self.recording = False
+        self.space_label.hide()
+        self._storage_warning = False
         errors = []
         for store in self.stores:
             try:
@@ -907,6 +922,31 @@ class MainWindow(QMainWindow):
             self.root = Path(selected)
             self.path_label.setText("Folder: "+self.root.name)
             self.path_label.setToolTip(str(self.root))
+
+    def update_storage(self):
+        now = time.monotonic()
+        if not self.recording or now < self._next_storage_update:
+            return
+        self._next_storage_update = now + 1
+        readings = [w.meter.reading for i, w in enumerate(self.workers)
+                    if w and (self._reconnect is None or i != self._reconnect.angle)]
+        usage = estimate(readings, now, CaptureSettings.minimum_free_bytes)
+        if usage is None:
+            self.space_label.setText("Measuring recording rate…")
+            self.space_label.setStyleSheet("color: #8fa4b6;")
+            return
+        threshold = self.preferences.warning_minutes * 60
+        warn = 0 < threshold and usage.seconds_left <= threshold
+        remaining = remaining_text(usage.seconds_left)
+        label = f"{size_text(usage.free)} free  ·  {size_text(usage.bytes_per_second * 3600)}/h  ·  ≈ {remaining} left"
+        self.space_label.setText(("LOW SPACE  ·  " if warn else "") + label)
+        self.space_label.setStyleSheet("color: #ffb078; font-weight: bold;" if warn else "color: #61e0b4;")
+        if warn and not self._storage_warning:
+            message = f"Low disk space · Approximately {remaining} of recording left"
+            self.statusBar().showMessage(message, 10000)
+            if self._fullscreen_page is not None:
+                self.show_picture_hint(message)
+        self._storage_warning = warn
 
     def open_saved(self):
         if self.recording or self.load_job is not None or self.export_job is not None:
@@ -1132,6 +1172,7 @@ class MainWindow(QMainWindow):
             self._stopping = False
         if errors:
             self.report("\n".join(errors))
+        self.update_storage()
         self.tick_review()
         self.refresh_clips()
         if self.export_job is not None:

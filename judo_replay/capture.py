@@ -8,6 +8,7 @@ import time
 import av
 import cv2
 import numpy as np
+from .space import WriteMeter
 
 DEMO_ORIGIN = time.monotonic()
 
@@ -120,6 +121,7 @@ class CaptureWorker(threading.Thread):
         self.ready, self.finished = threading.Event(), threading.Event()
         self.error = None
         self.write_failed = False
+        self.meter = WriteMeter()
         self._frame_lock, self._record_lock = threading.Lock(), threading.Lock()
         self._latest, self._revision, self._store = None, 0, None
         self._origin, self.measured_fps = 0., 0.
@@ -133,6 +135,7 @@ class CaptureWorker(threading.Thread):
             if self.finished.is_set() or not self.ready.is_set():
                 raise RuntimeError("Camera is not ready.")
             self._format = recording_format or RecordingFormat("jpeg", self.settings.jpeg_quality)
+            self.meter = WriteMeter()
             self._store = store
             self._origin = time.monotonic() if origin is None else origin
 
@@ -153,7 +156,6 @@ class CaptureWorker(threading.Thread):
                     cap.set(key, val)
             fps_count = 0
             fps_start = next_demo = time.monotonic()
-            disk_checked = 0.
             while not self.stop_event.is_set():
                 if cap is None:
                     self.stop_event.wait(max(0., next_demo-time.monotonic()))
@@ -169,10 +171,12 @@ class CaptureWorker(threading.Thread):
                 with self._record_lock:
                     if self._store is not None and acquired >= self._origin:
                         try:
-                            if acquired-disk_checked >= 1:
-                                if shutil.disk_usage(self._store.path.parent).free < self.settings.minimum_free_bytes:
+                            reading = self.meter.reading
+                            if reading is None or acquired - reading.timestamp >= 1:
+                                free = shutil.disk_usage(self._store.path.parent).free
+                                if free < self.settings.minimum_free_bytes:
                                     raise OSError("Less than 200 MiB free; recording stopped.")
-                                disk_checked = acquired
+                                self.meter.sample(acquired, self._store.written_bytes(), free)
                             self._format.write(self._store, frame, acquired-self._origin)
                         except Exception:
                             # A failed write can leave a partial record. Never resume this writer.

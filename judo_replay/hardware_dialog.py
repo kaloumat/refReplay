@@ -9,10 +9,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel
 from .capture import Job
 from .hardware import MAX_LOAD, RESERVE, run_check
 from .settings import LABELS
-
-
-def size_text(value):
-    return f"{value / 1e9:.2f} GB" if value >= 1e8 else f"{value / 1e6:.1f} MB"
+from .space import size_text
 
 
 def time_text(hours):

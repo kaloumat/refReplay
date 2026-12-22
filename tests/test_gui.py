@@ -702,3 +702,46 @@ def test_cancel_hardware_demo_and_wait_for_cleanup(window, tmp_path, shutdown):
     wait_for(lambda: w.hardware_dialog is None and (not shutdown or not w.isVisible()), qt)
     assert job.done.is_set() and not list(tmp_path.glob(".tatami-check-*"))
     assert w.preferences == gui.RecordingPreferences() and not errors
+
+
+def test_live_storage_and_configurable_warning(window, monkeypatch):
+    from types import SimpleNamespace
+    from PySide6.QtCore import QTimer
+    from judo_replay import capture
+
+    qt, w, errors = window
+
+    def choose_warning():
+        dialog = qt.activeModalWidget()
+        dialog.warning.setValue(5)
+        dialog.codec.setCurrentIndex(dialog.codec.findData("h264"))
+        dialog.accept()
+
+    QTimer.singleShot(0, choose_warning)
+    w.settings_button.click()
+    assert gui.RecordingPreferences.load(w.settings).warning_minutes == 5
+    remaining = capture.CaptureSettings.minimum_free_bytes + 100000
+    monkeypatch.setattr(capture, "shutil", SimpleNamespace(
+        disk_usage=lambda path: SimpleNamespace(free=remaining)))
+    connect_record(qt, w)
+    w.toggle_picture_fullscreen()
+    wait_for(lambda: w._storage_warning, qt)
+    assert w.space_label.isVisible() and "LOW SPACE" in w.space_label.text()
+    assert "free" in w.space_label.text() and "/h" in w.space_label.text()
+    assert "<1 min" in w.space_label.text()
+    assert all(worker.meter.reading.bytes_per_second > 0 for worker in w.workers)
+    assert w.recording and not errors
+    remaining = 10**12
+    wait_for(lambda: not w._storage_warning, qt)
+    assert "LOW SPACE" not in w.space_label.text()
+    w.exit_picture_fullscreen()
+    w.stop_recording()
+    assert not w.space_label.isVisible()
+    w.apply_preferences(gui.RecordingPreferences(warning_minutes=0))
+    remaining = capture.CaptureSettings.minimum_free_bytes + 100000
+    w.record_button.click()
+    assert "Measuring" in w.space_label.text()
+    wait_for(lambda: "/h" in w.space_label.text(), qt)
+    assert not w._storage_warning and "<1 min" in w.space_label.text()
+    w.stop_recording()
+    assert not errors

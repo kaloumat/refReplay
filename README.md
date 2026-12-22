@@ -1,4 +1,4 @@
-# Tatami Replay 0.11.0
+# Tatami Replay 0.12.0
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -146,6 +146,24 @@ until the delay fills. **LIVE** (**L**) skips to the latest frame and
 **Delay** (**D**) resumes delayed follow. The live monitors stay current and
 the entire recorded range is available for seeking and export. Stopping while
 following with a delay pauses at the review point. Press Play to watch the tail.
+
+## Live storage estimate
+
+While recording, the replay controls show free disk space, the combined
+storage rate per hour and approximate recording time left. The estimate
+uses actual bytes written by each active angle over the last 30 seconds.
+It updates every second after the first two readings. The calculation
+uses the current free space on the recording drive and reserves 200 MiB
+for safe shutdown. Other applications, exports and changes in the scene
+can affect the remaining time.
+
+During failover only the surviving camera contributes to the rate. The
+estimate briefly returns to **Measuring recording rate…** when a camera
+rejoins, until the new rate is known.
+
+In **Settings**, set **Warn when time left falls below** to 1–180 minutes
+(default 15) or **Off**. A low estimate highlights the display without
+interrupting replay. The disk safety stop stays active even with warnings off.
 
 ## Hardware Check
 
