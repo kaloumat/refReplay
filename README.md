@@ -1,8 +1,16 @@
-# Tatami Replay 0.12.0
+# Tatami Replay 0.12.1
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
 Everything runs locally. This is the source project, not a bundled installer.
+
+## Download the Windows installer
+
+Sign in to GitHub and open [Windows installer builds](https://github.com/kaloumat/refReplay/actions/workflows/windows-installer.yml).
+Select a successful run for the desired commit. Under **Artifacts**, download
+**TatamiReplay-Windows-x64** with that run number. Extract the ZIP, close any
+running copy of Tatami Replay and run the included `Setup.exe` file on an
+x64 Windows 10 or 11 PC. The installer is unsigned and includes Python.
 
 ## Install and run
 

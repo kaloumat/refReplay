@@ -1,3 +1,13 @@
+# Verification — Camera failover and live storage
+
+All 75 tests passed on Linux with Qt offscreen. Simulated cameras disconnected
+on each angle, failed repeated attempts to reopen, then rejoined the same JPEG
+or H.264 recording. Checks cover gap display and export, stopping during a
+retry, loss of the remaining camera and write failures. Storage tests cover
+rolling throughput, disk reserve, low-space warnings and resetting the
+estimate for a new session. Test physical USB reconnections on the intended
+computer because camera index assignment and driver delays vary.
+
 # Verification — Hardware Check
 
 All 66 tests and the runtime diagnostics script passed on Linux with Qt
