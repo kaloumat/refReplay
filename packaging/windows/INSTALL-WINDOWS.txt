@@ -18,7 +18,8 @@ The Start menu Runtime diagnostics shortcut checks Qt, synthetic two-camera
 storage, H.264 FLV recording, MP4 and AVI export. It does not access cameras. Its report is saved to:
 %LOCALAPPDATA%\TatamiReplay\diagnostics.json
 
-Press S with two recorded angles for side-by-side replay. F11 toggles
+Use Rename beside either input to set a custom camera name. Clear it and
+save to restore the automatic name. Press S for side-by-side replay. F11 toggles
 fullscreen. Change the default keys in Settings > Keyboard shortcuts.
 FLV H.264 high quality can use NVIDIA, Intel or AMD hardware encoding.
 
