@@ -14,6 +14,9 @@ Recordings go to Data\recordings unless you choose a different location.
 Use a drive with enough free space and support for large files, such as
 an NTFS or exFAT drive. FAT32 limits each recording file to under 4 GiB.
 
+Double-click a ready clip in the Clips list to play it. Play all runs
+through the current session's ready clips in creation order.
+
 To move the app, close it and copy the entire TatamiReplay folder.
 To upgrade, extract the new ZIP separately and move the Data folder into
 the new copy. Back up recordings before removing an older copy.

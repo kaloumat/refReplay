@@ -1,4 +1,4 @@
-# Tatami Replay 0.17.0
+# Tatami Replay 0.18.0
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -291,16 +291,8 @@ fullscreen applies to the main replay picture. No second application window open
 Out must be later than In. Marks use the shared session clock, so you can inspect
 another angle while setting them. Creation intersects the range with the chosen
 angle's currently recorded footage and explicitly notes any boundary trimming.
-The new clip appears in **CLIPS**. **Review** selects its original angle, sets the
-In/Out marks to that clip's range, and seeks to its beginning; press Play to
-review it. Playback still uses the session timeline, so it can continue past Out.
-
-Clip creation saves a nondestructive range rather than immediately copying video.
-The range and name are stored in `clips.json` inside the session, so clips remain
-available after reopening. The session's original recordings stay intact.
-**Delete** removes the selected saved clip definition; it leaves recordings and
-previously exported videos on disk. To change a range, set new marks and create
-a replacement clip, then delete the old definition if desired.
+The new clip appears in **Clips**. Tatami Replay saves its name and range in
+`clips.json` inside the session. Reopen the session to see the clips again.
 
 ## Create a centered short clip
 
@@ -324,9 +316,28 @@ is 01:15–01:25: five seconds before and five seconds after that point.
 Waiting clips cannot be exported prematurely. Keyboard shortcuts are disabled
 while typing names or editing numeric fields, so typing does not create clips.
 
+## Play saved clips
+
+The scrollable **Clips** list shows each clip's name, camera, In point, length
+and status. You can play clips while both cameras continue recording.
+
+- Double-click a **Ready** clip, press **Enter** on its row, or select it and
+  choose **Play clip**. Replay switches to the original camera, restores the
+  marks and stops at Out. At a reverse speed it plays from Out back to In.
+- **Play all** plays the clips that are ready when you click, once each in
+  creation order. The list highlights the current clip as playback advances.
+- **Space** pauses or resumes. Seeking, stepping a frame, or choosing **LIVE**
+  or **Delay** exits clip playback.
+- **Review** pauses at In for frame-by-frame inspection. The normal **Play**
+  control can then continue past Out on the session timeline.
+
+**Delete** removes the selected clip from the list and keeps the recordings
+and exported files. To change a range, set new marks and create a replacement
+clip, then delete the old one.
+
 ## Export clips
 
-1. Select a saved clip in **CLIPS**.
+1. Select a saved clip in **Clips**.
 2. Choose the camera to export or select **Both angles**. The initial
    choice follows the angle used to create that clip. Both produces separate
    videos of the same requested session range, not a combined or edited video.
@@ -465,6 +476,7 @@ Windows/macOS backends and event-length performance need target-machine testing.
 | `video.py` | H.264 encoding, FLV packet indexing and keyframe-based replay |
 | `playback.py` | Shared session clock, nearest-frame angle switching, frame transport |
 | `clips.py` | Marked/centered clip ranges, persistence, future-footage finalization |
+| `clip_list.py` | Session clip list, selection and playback status |
 | `export.py` | Independent snapshots, timestamp resampling, background export, validation |
 | `settings.py` | Recording preferences and Settings dialog |
 | `shortcuts.py` | Keyboard bindings and shortcut editor |

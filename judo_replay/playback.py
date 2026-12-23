@@ -1,4 +1,7 @@
 """One replay clock across independent camera tracks."""
+from collections import deque
+
+
 class Transport:
     def __init__(self):
         self.store = None
@@ -10,8 +13,10 @@ class Transport:
         self.playing = False
         self.speed = 1.
         self._anchor_wall = self._anchor_media = 0.
+        self._clips = deque()
 
     def attach(self, store, live=False, tracks=None, live_delay=0.):
+        self._clips.clear()
         self.store, self.index = store, 0
         self.tracks = list(tracks) if tracks is not None else [store]
         self.position = store.timestamp(0) if len(store) else 0.
@@ -35,6 +40,7 @@ class Transport:
     def seek(self, index):
         if self.store is None or not len(self.store):
             return
+        self._clips.clear()
         self.live = self.playing = False
         self.index = max(0, min(index, len(self.store)-1))
         self.position = self.store.timestamp(self.index)
@@ -43,6 +49,7 @@ class Transport:
         bounds = self.bounds()
         if bounds is None:
             return
+        self._clips.clear()
         self.live = self.playing = False
         self.position = max(bounds[0], min(position, bounds[1]))
         self._map_position()
@@ -68,6 +75,36 @@ class Transport:
         self.live, self.playing = False, True
         self._anchor_wall, self._anchor_media = now, self.position
 
+    @property
+    def clip(self):
+        return self._clips[0] if self._clips else None
+
+    def play_clips(self, clips, now, recording=False):
+        """Snapshot the ready clips so a growing live session cannot extend the queue."""
+        ready = deque(c for c in clips if c.status(self.tracks, recording) == "Ready")
+        if ready:
+            self._clips = ready
+            self._start_clip(now)
+
+    def _start_clip(self, now):
+        self.live = False
+        self.store = self.tracks[self.clip.angle]
+        self.position = self.clip.end if self.speed < 0 else self.clip.start
+        self._map_position()
+        self.play(now)
+
+    def remove_clip(self, clip):
+        if self.clip == clip:
+            self.playing = False
+            self._clips.clear()
+        elif clip in self._clips:
+            self._clips.remove(clip)
+
+    def follow_live(self, delay=0.):
+        self._clips.clear()
+        self.live_delay = delay
+        self.live, self.playing = True, False
+
     def tick(self, now):
         bounds = self.bounds()
         if bounds is None:
@@ -75,9 +112,16 @@ class Transport:
         if self.live:
             self._follow_live(bounds)
         elif self.playing:
+            if self.clip is not None:
+                bounds = self.clip.start, self.clip.end
             target = self._anchor_media + (now-self._anchor_wall)*self.speed
             self.position = max(bounds[0], min(target, bounds[1]))
-            if target >= bounds[1] or target < bounds[0]:
-                self.playing = False
             self._map_position()
+            reached_end = target <= bounds[0] if self.speed < 0 else target >= bounds[1]
+            if reached_end:
+                self.playing = False
+                if self.clip is not None:
+                    self._clips.popleft()
+                    if self._clips:
+                        self._start_clip(now)
         return self.index

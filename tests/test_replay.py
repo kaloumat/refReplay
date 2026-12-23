@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from judo_replay.storage import FrameStore, HEADER, create_session_tracks, open_session_tracks
 from judo_replay.playback import Transport
+from judo_replay.clips import range_clip
 from judo_replay.capture import CaptureWorker, CaptureSettings
 
 
@@ -15,6 +16,63 @@ def populated(tmp_path):
     for t in [.025,.085,.145,.205]:
         stores[1].append(b"second",t)
     return path,stores
+
+
+def test_clip_playback_respects_marks_speed_pause_and_angle_switches(tmp_path):
+    _, stores = populated(tmp_path)
+    try:
+        tr = Transport()
+        tr.attach(stores[0], tracks=stores, live=True)
+        clip = range_clip("Hold", .04, .18, 1, (0, .2))
+        tr.speed = .5
+        tr.play_clips([clip], 10)
+        assert tr.store is stores[1] and tr.position == clip.start and not tr.live
+        tr.pause(10.1)
+        assert tr.position == pytest.approx(.09) and not tr.playing
+        tr.switch_store(stores[0], 20)
+        tr.play(30)
+        tr.tick(30.3)
+        assert tr.position == clip.end and not tr.playing and tr.clip is None
+        assert tr.store is stores[0]
+        tr.speed = -1
+        tr.play_clips([clip], 40)
+        tr.tick(40)
+        assert tr.position == clip.end and tr.playing
+        tr.tick(41)
+        assert tr.position == clip.start and not tr.playing
+    finally:
+        for store in stores:
+            store.close()
+
+
+def test_clip_queue_skips_unfinished_clips_and_cancels_on_navigation(tmp_path):
+    _, stores = populated(tmp_path)
+    try:
+        tr = Transport()
+        tr.attach(stores[0], tracks=stores)
+        first = range_clip("First", .05, .13, 0, (0, 1))
+        waiting = range_clip("Later", .1, .4, 0, (0, 1))
+        second = range_clip("Second", .025, .145, 1, (0, 1))
+        tr.play_clips([first, waiting, second], 10, recording=True)
+        stores[0].append(b"new", .5)
+        tr.tick(11)
+        assert tr.clip == second and tr.position == second.start and tr.store is stores[1]
+        tr.tick(12)
+        assert tr.clip is None and tr.position == second.end and not tr.playing
+        for action in (lambda: tr.seek(0), lambda: tr.seek_time(.15),
+                       lambda: tr.step(1), lambda: tr.follow_live(.05)):
+            tr.play_clips([first, second], 20)
+            action()
+            tr.tick(21)
+            assert tr.clip is None and not tr.playing
+        assert tr.live and tr.position == pytest.approx(.45)
+        tr.play_clips([first, second], 30)
+        tr.remove_clip(second)
+        tr.tick(31)
+        assert tr.position == first.end and not tr.playing
+    finally:
+        for store in stores:
+            store.close()
 
 
 def test_concurrent_random_access_and_reopen(tmp_path):

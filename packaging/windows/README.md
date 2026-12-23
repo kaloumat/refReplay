@@ -15,7 +15,7 @@ it remains available.
 
 ## Local builds
 
-The installer bundles the Tatami Replay 0.17.0 source, CPython 3.14.10,
+The installer bundles the Tatami Replay 0.18.0 source, CPython 3.14.10,
 PySide6 Essentials/Shiboken6 6.12.0, OpenCV headless 5.0.0.93,
 cv2-enumerate-cameras 1.4.0, PyAV 17.1.0
 and NumPy 2.5.4. All runtime archive/wheel hashes are pinned in build.py.
