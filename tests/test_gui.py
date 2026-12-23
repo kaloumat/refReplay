@@ -63,7 +63,7 @@ def test_gui_marks_centered_clip_export_while_recording_and_reopen(window,tmp_pa
     assert w.selected_clip().status(w.stores,True)=='Waiting'
     wait_for(lambda:w.selected_clip().status(w.stores,True)=='Ready',qt)
     directory=w.session_path
-    w.clip_list.setCurrentIndex(0)
+    w.clip_list.selectRow(0)
     w.export_angles.setCurrentIndex(w.export_angles.count()-1)
     w.export_format.setCurrentIndex(1)
     output=tmp_path/'exported'
@@ -81,13 +81,103 @@ def test_gui_marks_centered_clip_export_while_recording_and_reopen(window,tmp_pa
     w.open_saved()
     wait_for(lambda:w.load_job is None,qt)
     assert len(w.stores)==2 and len(w.book.clips)==2
-    w.clip_list.setCurrentIndex(0);w.review_clip();w.tick()
+    w.clip_list.selectRow(0);w.review_clip();w.tick()
     assert w.transport.position==w.book.clips[0].start
     assert w.review_view._original is not None
     shot=os.environ.get('JUDO_TEST_SCREENSHOT')
     if shot:
         qt.processEvents()
         w.grab().save(shot)
+    assert not errors
+
+
+def test_created_clip_list_plays_by_button_double_click_and_enter(window, tmp_path, monkeypatch):
+    import numpy as np
+    from types import SimpleNamespace
+    from PySide6.QtCore import Qt
+    from judo_replay.capture import JPEG
+    from judo_replay.clips import range_clip
+    from judo_replay.storage import create_session_tracks
+
+    qt, w, errors = window
+    assert w.clip_list.empty.isVisible() and not w.play_clip_button.isEnabled()
+    assert not w.play_all_button.isEnabled()
+    folder, stores = create_session_tracks(tmp_path, ["A", "B"], camera_names=["Left", "Right"])
+    for store in stores:
+        for i in range(21):
+            store.append(JPEG.encode(np.full((80, 120, 3), 10*i, np.uint8)), i/10)
+        store.finish()
+    book = ClipBook(folder)
+    for name, start, end, angle in [("Throw", .2, .5, 1), ("Missing", 4., 5., 0),
+                                    ("Throw", .6, .9, 0), ("Grip", 1., 1.4, 1)]:
+        book.add(range_clip(name, start, end, angle, (0, 5)))
+    w._attach(folder, stores, ClipBook.load(folder))
+    now = 100.
+    monkeypatch.setattr(gui, "time", SimpleNamespace(monotonic=lambda: now))
+    w.tick()
+    qt.processEvents()
+    table = w.clip_list
+    assert table.rowCount() == 4 and not table.empty.isVisible()
+    assert table.item(0, table.NAME).text() == "Throw"
+    assert "Right" in table.item(0, table.CAMERA).text()
+    assert table.item(1, table.STATUS).text() == "Unavailable"
+    table.selectRow(1)
+    assert not w.play_clip_button.isEnabled() and not w.export_button.isEnabled()
+    table.selectRow(0)
+    w.play_clip_button.click()
+    assert w.transport.playing and w.transport.position == .2
+    assert w.store is stores[1] and w.angles.currentIndex() == 1
+    assert (w.mark_in, w.mark_out) == (.2, .5)
+    assert "Playing" in table.item(0, table.STATUS).text()
+    now += 1
+    w.tick()
+    assert not w.transport.playing and w.transport.position == .5
+    pos = table.visualItemRect(table.item(2, table.NAME)).center()
+    QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+    QTest.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+    assert w.transport.clip == book.clips[2] and w.transport.position == .6
+    table.selectRow(3)
+    QTest.keyClick(table, Qt.Key.Key_Return)
+    assert w.transport.clip == book.clips[3] and w.transport.position == 1.
+    w.split_button.click()
+    assert w.split_button.isChecked()
+    w.play_all_button.click()
+    assert w.selected_clip() == book.clips[0]
+    w.toggle_picture_fullscreen()
+    qt.processEvents()
+    now += 1
+    w.tick()
+    assert w.selected_clip() == book.clips[2] and w.angles.currentIndex() == 0
+    assert w.store is stores[0] and w.transport.position == .6
+    assert all(v.isVisible() for v in w.review_views)
+    w.exit_picture_fullscreen()
+    w.delete_button.click()
+    assert not w.transport.playing and w.transport.clip is None
+    assert table.rowCount() == 3 and w.selected_clip() == book.clips[3]
+    w.review_clip()
+    assert w.transport.position == 1. and not w.transport.playing and not errors
+
+
+def test_clip_list_becomes_playable_while_both_cameras_keep_recording(window):
+    qt, w, errors = window
+    connect_record(qt, w)
+    w.short_duration.setValue(.8)
+    w.create_centered()
+    status = w.clip_list.item(0, w.clip_list.STATUS)
+    assert status.text() == "Waiting" and not w.play_clip_button.isEnabled()
+    wait_for(lambda: status.text() == "Ready", qt)
+    clip = w.selected_clip()
+    before = [len(store) for store in w.stores]
+    w.play_clip_button.click()
+    wait_for(lambda: not w.transport.playing, qt)
+    assert w.transport.position == clip.end and not w.transport.live
+    assert w.recording and all(len(store) > n for store, n in zip(w.stores, before))
+    w.play_all_button.click()
+    w.go_live()
+    w.tick()
+    assert w.transport.live and w.transport.clip is None and status.text() == "Ready"
+    w.delete_button.click()
+    assert w.clip_list.rowCount() == 0 and not w.play_clip_button.isEnabled()
     assert not errors
 
 

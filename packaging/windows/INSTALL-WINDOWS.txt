@@ -23,6 +23,9 @@ save to restore the automatic name. Press S for side-by-side replay. F11 toggles
 fullscreen. Change the default keys in Settings > Keyboard shortcuts.
 FLV H.264 high quality can use NVIDIA, Intel or AMD hardware encoding.
 
+Double-click a ready clip in the Clips list to play it. Play all runs
+through the current session's ready clips in creation order.
+
 The package is unsigned.
 Windows may display an unknown-publisher warning. Test it on the target laptop
 before using it at an event.

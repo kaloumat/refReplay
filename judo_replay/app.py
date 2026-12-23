@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDia
     QVBoxLayout, QWidget)
 from .cameras import Camera, angle_label, camera_devices
 from .capture import CaptureSettings, CaptureWorker, Job, discover_cameras
+from .clip_list import ClipList
 from .clips import ClipBook, centered_clip, range_clip
 from .export import ExportJob, TrackSnapshot
 from .hardware_dialog import HardwareDialog
@@ -238,6 +239,9 @@ class MainWindow(QMainWindow):
         self._shortcuts = {}
         self._clip_signature = None
         self._selected_clip_id = None
+        self._active_clip = None
+        self._clip_states = ()
+        self._next_clip_update = 0.
         self._fullscreen_page = None
         self.mark_in = self.mark_out = None
         self._build()
@@ -484,16 +488,39 @@ class MainWindow(QMainWindow):
         self.center_button = self.button("Centered clip",self.create_centered)
         row.addWidget(self.center_button)
         cp.addLayout(row)
+        clips_row = QHBoxLayout()
+        cp.addLayout(clips_row)
+        self.clip_list = ClipList()
+        self.clip_list.currentCellChanged.connect(self.clip_selected)
+        self.clip_list.cellActivated.connect(lambda *_: self.play_clip_button.click())
+        clips_row.addWidget(self.clip_list, 1)
+        sidebar = QVBoxLayout()
+        sidebar.setSpacing(5)
+        clips_row.addLayout(sidebar)
+        self.clip_title = QLabel()
+        self.clip_title.setTextFormat(Qt.TextFormat.PlainText)
+        self.clip_title.setStyleSheet("background: transparent; font-weight: bold;")
+        self.clip_info = QLabel()
+        self.clip_info.setTextFormat(Qt.TextFormat.PlainText)
+        self.clip_info.setObjectName("muted")
+        self.clip_info.setStyleSheet("background: transparent;")
+        for label in (self.clip_title, self.clip_info):
+            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            sidebar.addWidget(label)
         row = QHBoxLayout()
-        row.addWidget(QLabel("CLIPS"))
-        self.clip_list = QComboBox()
-        self.clip_list.setMinimumWidth(200)
-        self.clip_list.currentIndexChanged.connect(self.clip_selected)
-        row.addWidget(self.clip_list,1)
+        self.play_clip_button = self.button("▶ Play clip", self.play_selected_clip, "live")
+        self.play_all_button = self.button("Play all", self.play_all_clips)
+        self.play_all_button.setToolTip("Play all ready clips once in creation order")
         self.preview_button = self.button("Review",self.review_clip)
+        self.preview_button.setToolTip("Pause at the selected clip's In point")
         self.delete_button = self.button("Delete",self.delete_clip)
+        row.addWidget(self.play_clip_button)
+        row.addWidget(self.play_all_button)
+        row.addStretch()
         row.addWidget(self.preview_button)
         row.addWidget(self.delete_button)
+        sidebar.addLayout(row)
+        row = QHBoxLayout()
         self.export_angles = QComboBox()
         self.export_angles.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.export_angles.setMinimumWidth(145)
@@ -512,11 +539,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.export_fps)
         self.export_button = self.button("Export clip…",self.export_selected,"live")
         row.addWidget(self.export_button)
-        cp.addLayout(row)
-        self.clip_info = QLabel("Clips are saved with the session. Centered clips wait for future footage while recording.")
-        self.clip_info.setObjectName("muted")
-        self.clip_info.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        cp.addWidget(self.clip_info)
+        sidebar.addLayout(row)
         row = QHBoxLayout()
         self.progress = QProgressBar()
         self.progress.setRange(0,100)
@@ -527,6 +550,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.cancel_button)
         cp.addLayout(row)
         layout.addWidget(clips_panel)
+        self.refresh_clips()
         self.statusBar().showMessage("Choose one or two camera inputs, or try the demo angles.")
         self.update_enabled()
 
@@ -664,6 +688,10 @@ class MainWindow(QMainWindow):
         self.split_button.click()
 
     def sync_views(self):
+        self.layout_views()
+        self.tick_review()
+
+    def layout_views(self):
         split = self.split_button.isChecked()
         active = max(0, self.angles.currentIndex())
         self.angles.setToolTip(f"{self.angle_name(active)} · Select the angle for frame stepping, clip marks and zoom")
@@ -679,7 +707,6 @@ class MainWindow(QMainWindow):
             badge.setText(self.angle_name(i))
             badge.adjustSize()
         self.label_button(self.zoom_button, f"Zoom {self.review_view.zoom}×", "zoom")
-        self.tick_review()
 
     def toggle_picture_fullscreen(self):
         if self._fullscreen_page is not None:
@@ -906,9 +933,15 @@ class MainWindow(QMainWindow):
             b.setEnabled(has_frames and self.book is not None)
         self.create_button.setEnabled(has_frames and self.mark_in is not None and self.mark_out is not None and self.mark_out>self.mark_in)
         clip = self.selected_clip()
-        for b in (self.preview_button,self.delete_button):
-            b.setEnabled(clip is not None and not busy and not exporting)
-        self.export_button.setEnabled(clip is not None and clip.status(self.stores,self.recording)=="Ready" and not busy and not exporting)
+        state = clip.status(self.stores, self.recording) if clip else None
+        self.clip_list.setEnabled(not busy)
+        self.play_clip_button.setEnabled(state == "Ready" and not busy)
+        self.play_all_button.setEnabled("Ready" in self._clip_states and not busy)
+        self.preview_button.setEnabled(state in ("Ready", "Waiting") and not busy)
+        self.delete_button.setEnabled(clip is not None and not busy and not exporting)
+        self.export_button.setEnabled(state == "Ready" and not busy and not exporting)
+        self.progress.setVisible(exporting)
+        self.cancel_button.setVisible(exporting)
         self.cancel_button.setEnabled(exporting and not self.export_job.cancel.is_set() if exporting else False)
         for w in (self.export_angles,self.export_format,self.export_fps):
             w.setEnabled(not exporting and bool(self.stores) and not busy)
@@ -1020,6 +1053,7 @@ class MainWindow(QMainWindow):
         self.stores = []
         self.store = self.book = None
         self.transport = Transport()
+        self._active_clip = None
         self.transport.speed = self.speed.currentData()
         self.mark_in = self.mark_out = None
         self._last_review = [-1, -1]
@@ -1212,8 +1246,7 @@ class MainWindow(QMainWindow):
     def go_live(self):
         if self.recording and self._reconnect is not None:
             self.select_angle(1-self._reconnect.angle)
-        self.transport.live_delay = 0
-        self.transport.live,self.transport.playing = True,False
+        self.transport.follow_live()
 
     def go_delayed(self):
         if self.recording and self.preferences.delay:
@@ -1227,10 +1260,9 @@ class MainWindow(QMainWindow):
             self.transport.play(time.monotonic())
 
     def change_speed(self):
-        playing = self.transport.playing
         self.transport.tick(time.monotonic())
         self.transport.speed = self.speed.currentData()
-        if playing:
+        if self.transport.playing:
             self.transport.play(time.monotonic())
 
     def set_in(self):
@@ -1246,7 +1278,7 @@ class MainWindow(QMainWindow):
             self.update_enabled()
 
     def selected_clip(self):
-        index = self.clip_list.currentIndex()
+        index = self.clip_list.currentRow()
         return self.book.clips[index] if self.book is not None and 0<=index<len(self.book.clips) else None
 
     def _new_clip(self,centered):
@@ -1279,19 +1311,12 @@ class MainWindow(QMainWindow):
         self._new_clip(True)
 
     def refresh_clips(self,select_id=None):
-        clips = self.book.clips if self.book is not None else []
-        signature = tuple((c.id,c.name,c.start,c.end,c.note,c.status(self.stores,self.recording)) for c in clips)
-        if signature != self._clip_signature or select_id:
-            old = self.clip_list.currentData()
-            self.clip_list.blockSignals(True)
-            self.clip_list.clear()
-            for c in clips:
-                self.clip_list.addItem(f"{c.name} · {c.end-c.start:.2f} s · {c.status(self.stores,self.recording)}",c.id)
-            index = self.clip_list.findData(select_id or old)
-            if index>=0:
-                self.clip_list.setCurrentIndex(index)
-            self.clip_list.blockSignals(False)
-            self._clip_signature = signature
+        clips = tuple(self.book.clips) if self.book is not None else ()
+        if self._clip_signature != clips:
+            self.clip_list.populate(clips, self.angle_name, clock, select_id)
+            self._clip_signature = clips
+        self._clip_states = tuple(c.status(self.stores, self.recording) for c in clips)
+        self.clip_list.set_states(self._clip_states, self.transport.clip, self.transport.playing)
         self.clip_selected()
 
     def clip_selected(self):
@@ -1301,11 +1326,31 @@ class MainWindow(QMainWindow):
                 self.export_angles.setCurrentIndex(clip.angle)
                 self._selected_clip_id = clip.id
             state = clip.status(self.stores,self.recording)
-            detail = "Waiting for footage after the replay point" if state=="Waiting" else clip.note
-            self.clip_info.setText(f"{clock(clip.start)} → {clock(clip.end)} · {state} · Created on {self.angle_name(clip.angle)}"+(" · "+detail if detail else ""))
-            self.clip_info.setToolTip(self.clip_info.text())
+            detail = "Waiting for Out" if state == "Waiting" else clip.note or self.angle_name(clip.angle)
+            self.clip_title.setText(clip.name)
+            self.clip_info.setText(f"{clock(clip.start)} → {clock(clip.end)}  ·  {detail}")
         else:
-            self.clip_info.setText("Clips are saved with the session. Centered clips wait for future footage while recording.")
+            self._selected_clip_id = None
+            self.clip_title.setText("Create a clip to play or export")
+            self.clip_info.setText("Mark In and Out or choose Centered clip.")
+        self.clip_title.setToolTip(self.clip_title.text())
+        self.clip_info.setToolTip(self.clip_info.text())
+        self.update_enabled()
+
+    def play_selected_clip(self):
+        clip = self.selected_clip()
+        if clip is not None and self.play_clip_button.isEnabled():
+            self._play_clips([clip])
+
+    def play_all_clips(self):
+        if self.book and self.play_all_button.isEnabled():
+            self._play_clips(self.book.clips)
+
+    def _play_clips(self, clips):
+        self.transport.play_clips(clips, time.monotonic(), self.recording)
+        self._active_clip = None
+        self.tick_review()
+        self.review_view.setFocus()
 
     def review_clip(self):
         clip = self.selected_clip()
@@ -1321,6 +1366,7 @@ class MainWindow(QMainWindow):
             return
         try:
             self.book.remove(clip.id)
+            self.transport.remove_clip(clip)
             self.refresh_clips()
         except Exception as exc:
             self.report(str(exc))
@@ -1415,7 +1461,10 @@ class MainWindow(QMainWindow):
                     self._start_session(job.result)
         self.update_storage()
         self.tick_review()
-        self.refresh_clips()
+        # Only waiting clips need to be rechecked as the live tracks grow.
+        if self.recording and "Waiting" in self._clip_states and time.monotonic() >= self._next_clip_update:
+            self._next_clip_update = time.monotonic() + .1
+            self.refresh_clips()
         if self.export_job is not None:
             job = self.export_job
             self.progress.setValue(job.progress)
@@ -1476,6 +1525,19 @@ class MainWindow(QMainWindow):
         if self.store is None:
             return
         index = self.transport.tick(time.monotonic())
+        clip = self.transport.clip
+        if self.store is not self.transport.store:
+            self.store = self.transport.store
+            self.angles.blockSignals(True)
+            self.angles.setCurrentIndex(self.stores.index(self.store))
+            self.angles.blockSignals(False)
+            self.layout_views()
+        if clip is not self._active_clip:
+            self._active_clip = clip
+            if clip:
+                self.mark_in, self.mark_out = clip.start, clip.end
+                self.clip_list.select_clip(clip)
+        self.clip_list.set_states(self._clip_states, clip, self.transport.playing)
         count = len(self.store)
         angle = self.angles.currentIndex()+1
         frame_label, timing = self.draw_angle(angle-1, index)
@@ -1501,6 +1563,8 @@ class MainWindow(QMainWindow):
         state = ("LIVE / RECORDING" if self.recording else "REVIEW / LAST FRAME") if self.transport.live else ("REVIEW / PLAYING" if self.transport.playing else "REVIEW / PAUSED")
         if self.transport.live and self.transport.live_delay:
             state = f"DELAY {self.transport.live_delay} s / RECORDING"
+        if clip:
+            state = "CLIP / PLAYING" if self.transport.playing else "CLIP / PAUSED"
         self.mode.setText(f"ANGLE {angle} / {state}")
 
     def closeEvent(self,event):
