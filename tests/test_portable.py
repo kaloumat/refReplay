@@ -52,6 +52,7 @@ def test_portable_launcher_keeps_preferences_and_recordings_relative_after_move(
 import runpy, sys
 from judo_replay import app
 app.discover_cameras = lambda: []
+app.camera_devices = lambda: {}
 class Window(app.MainWindow):
     def show(self):
         print('Recording folder', self.root)

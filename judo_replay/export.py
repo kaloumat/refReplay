@@ -28,11 +28,12 @@ class TrackSnapshot:
     angle: int
     avc_config: bytes | None = None
     gaps: frozenset = frozenset()
+    camera_name: str = ""
 
     @classmethod
     def capture(cls, store, angle):
         times, entries = store.snapshot()
-        return cls(store.path, times, entries, angle, store.avc_config, store.gaps)
+        return cls(store.path, times, entries, angle, store.avc_config, store.gaps, store.camera_name)
 
 
 def nearest(times, stamp):
@@ -126,7 +127,9 @@ class ExportJob(threading.Thread):
                 start, end = max(self.clip.start, track.times[0]), min(self.clip.end, track.times[-1])
                 if end <= start:
                     raise ValueError(f"Angle {track.angle+1} has no footage in this clip range.")
-                target = self.directory / f"{slug}-{token}-angle-{track.angle+1}.{self.container}"
+                camera = re.sub(r"[^\w-]+", "-", track.camera_name)[:32].strip("-")
+                suffix = f"-{camera}" if camera and track.camera_name != f"Angle {track.angle+1}" else ""
+                target = self.directory / f"{slug}-{token}{suffix}-angle-{track.angle+1}.{self.container}"
                 temp = target.with_name("."+target.stem+".part"+target.suffix)
                 staged.append((temp,target))
                 count = max(1, math.ceil((end-start)*self.fps-1e-9))
@@ -186,6 +189,7 @@ class ExportJob(threading.Thread):
                 if decoded != count:
                     raise OSError(f"Video verification failed: {decoded} of {count} frames decoded.")
                 self.details.append({"file": target.name, "angle": track.angle+1,
+                    "camera_name": track.camera_name or f"Angle {track.angle+1}",
                     "source_track": track.path.name, "start": start, "end": end,
                     "fps": self.fps, "frames": count, "duration": count/self.fps,
                     "trimmed": start != self.clip.start or end != self.clip.end})

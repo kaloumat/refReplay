@@ -13,6 +13,7 @@ import uuid
 import cv2
 import numpy as np
 
+from .cameras import clean_name
 from .video import H264, HARDWARE_ENCODERS, VIDEO_FORMATS, VideoReader, VideoWriter, flv_tags
 
 MAGIC = b"JUDORPL1"
@@ -31,6 +32,7 @@ def in_camera_gap(times, gaps, index, stamp):
 
 class IndexedTrack:
     avc_config = None
+    camera_name = ""
 
     def __init__(self, path: Path, writable=False):
         self.path = Path(path)
@@ -243,9 +245,12 @@ class VideoStore(IndexedTrack):
             super().finish()
 
 
-def create_session_tracks(root, sources, *, recording=None):
+def create_session_tracks(root, sources, *, recording=None, camera_names=None):
     if not 1 <= len(sources) <= 2:
         raise ValueError("A session needs one or two cameras.")
+    if camera_names is not None and len(camera_names) != len(sources):
+        raise ValueError("Each camera must have a matching name.")
+    names = [clean_name(name) for name in camera_names] if camera_names else [""] * len(sources)
     profile = VIDEO_FORMATS.get(recording["codec"]) if recording else None
     if profile and recording.get("encoder", profile.encoder) != profile.encoder:
         if profile != H264 or recording["encoder"] not in HARDWARE_ENCODERS:
@@ -257,7 +262,7 @@ def create_session_tracks(root, sources, *, recording=None):
     extension = "flv" if profile else "jfr"
     manifest = {"format_version": 2 if profile else 1, "created_utc": now.isoformat(),
                 "clock": "seconds since recording start; monotonic acquisition timestamps",
-                "tracks": [{"id": f"camera-{i}", "name": f"Angle {i}", "source": source,
+                "tracks": [{"id": f"camera-{i}", "name": names[i-1] or f"Angle {i}", "source": source,
                             "file": f"camera-{i}.{extension}"} for i, source in enumerate(sources, 1)]}
     if recording is not None:
         manifest["recording"] = recording
@@ -266,6 +271,7 @@ def create_session_tracks(root, sources, *, recording=None):
         for track in manifest["tracks"]:
             path = directory / track["file"]
             stores.append(VideoStore(path, profile) if profile else FrameStore(path, writable=True))
+            stores[-1].camera_name = track["name"]
         atomic_json(directory / "session.json", manifest)
         return directory, stores
     except Exception:
@@ -298,6 +304,7 @@ def open_session_tracks(directory):
                 raise ValueError("Each angle must have a separate track file.")
             paths.add(track)
             stores.append(VideoStore(track) if version == 2 else FrameStore(track))
+            stores[-1].camera_name = clean_name(item.get("name")) or f"Angle {len(stores)}"
             gaps = item.get("gaps_before", [])
             if not isinstance(gaps, list) or any(type(i) is not int or i <= 0 for i in gaps):
                 raise ValueError("Invalid camera gap metadata.")

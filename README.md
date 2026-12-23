@@ -1,4 +1,4 @@
-# Tatami Replay 0.15.0
+# Tatami Replay 0.16.0
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -47,7 +47,7 @@ python -m judo_replay
 ```
 
 When upgrading a source checkout, rerun `python -m pip install -e .` to install
-PyAV. Its standard wheels supply the FFmpeg and x264 libraries for H.264
+camera discovery and video dependencies. PyAV supplies FFmpeg and x264 for H.264
 recording. No separate FFmpeg command-line installation is required.
 
 The installed `judo-replay` command also starts the app. Optionally set the
@@ -102,6 +102,18 @@ zoom and pan position.
 
 Closing the app stops recording, saves pending clip ranges, cancels any export,
 and waits for background work to finish.
+
+### Camera names
+
+The input menus show the camera's device name, OpenCV index and resolution
+when available. Windows uses DirectShow, Linux uses V4L2 and macOS uses
+AVFoundation. If a driver provides no name, the camera keeps its numbered
+label. The index distinguishes cameras that report the same model name.
+
+Live monitors show the selected inputs. Replay, fullscreen controls and
+clip selection use the camera names saved with the recording. Angle numbers
+stay fixed within each session, including after a camera reconnects.
+Older sessions without names still show **Angle 1** and **Angle 2**.
 
 ### Camera failover
 
@@ -304,7 +316,7 @@ while typing names or editing numeric fields, so typing does not create clips.
 ## Export clips
 
 1. Select a saved clip in **CLIPS**.
-2. Choose **Export angle 1**, **Export angle 2**, or **Both angles**. The initial
+2. Choose the camera to export or select **Both angles**. The initial
    choice follows the angle used to create that clip. Both produces separate
    videos of the same requested session range, not a combined or edited video.
 3. Choose **MP4** (MPEG-4 Part 2 / `mp4v`) or **AVI / MJPEG**, and an output frame
@@ -328,8 +340,10 @@ part of the requested interval, its video is shorter; the completion message
 notes trimming. If it has no overlap, the export fails without publishing a
 partial set. Missing frames inside a range appear as held nearest frames.
 
-Output names include a unique suffix and the angle number. Existing files are
-never overwritten. A companion JSON file records the requested clip range,
+Output names include a unique suffix, a filename-safe version of the saved
+camera name when available, and the angle number. The camera name appears
+in the filename and metadata only, leaving the image clear. Existing files are
+never overwritten. A companion JSON file records the full camera name, requested clip range,
 effective range for each angle, frame rate, frame count, and whether it was
 trimmed. Videos are encoded to temporary files and fully decoded for validation
 before publication. If a multi-angle export fails or is cancelled, its staged
@@ -435,6 +449,7 @@ Windows/macOS backends and event-length performance need target-machine testing.
 | Module | Responsibility |
 | --- | --- |
 | `capture.py` | Camera discovery, one worker per input, two demos, shared recording origin |
+| `cameras.py` | Device names, capture backends and camera identities |
 | `storage.py` | Track indices, random access, recovery, sessions, atomic JSON |
 | `video.py` | H.264 encoding, FLV packet indexing and keyframe-based replay |
 | `playback.py` | Shared session clock, nearest-frame angle switching, frame transport |

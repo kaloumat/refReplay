@@ -1,24 +1,20 @@
 """Background camera ownership; latest-frame preview slots avoid queue growth."""
 from dataclasses import dataclass
 from fractions import Fraction
-import platform
 import shutil
 import threading
 import time
 import av
 import cv2
 import numpy as np
+from .cameras import camera_backend
 from .space import WriteMeter
 
 DEMO_ORIGIN = time.monotonic()
 
 
 def open_camera(index):
-    if platform.system() == "Windows":
-        return cv2.VideoCapture(index, cv2.CAP_DSHOW)
-    if platform.system() == "Linux":
-        return cv2.VideoCapture(index, cv2.CAP_V4L2)
-    return cv2.VideoCapture(index)
+    return cv2.VideoCapture(index, camera_backend())
 
 
 def discover_cameras(limit=10):
@@ -29,7 +25,7 @@ def discover_cameras(limit=10):
             if cap.isOpened():
                 ok, frame = cap.read()
                 if ok and frame is not None:
-                    found.append((i, f"Camera {i} · {frame.shape[1]} × {frame.shape[0]}"))
+                    found.append((i, f"{frame.shape[1]} × {frame.shape[0]}"))
         finally:
             cap.release()
     return found

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDia
     QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QProgressBar, QPushButton, QSizePolicy, QSlider, QSpinBox, QSplitter,
     QVBoxLayout, QWidget)
+from .cameras import Camera, angle_label, camera_devices
 from .capture import CaptureSettings, CaptureWorker, Job, discover_cameras
 from .clips import ClipBook, centered_clip, range_clip
 from .export import ExportJob, TrackSnapshot
@@ -60,6 +61,36 @@ def clock(seconds):
     minutes, rest = divmod(ms, 60000)
     sec, milli = divmod(rest,1000)
     return f"{minutes//60:02d}:{minutes%60:02d}:{sec:02d}.{milli:03d}"
+
+
+def elide(widget, text, width):
+    return widget.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, width)
+
+
+class AngleButton(QPushButton):
+    """Keep the angle number visible when the fullscreen toolbar gets narrow."""
+    def __init__(self, number):
+        super().__init__()
+        self.setMinimumWidth(40)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCheckable(True)
+        self.setAutoExclusive(True)
+        self.set_name(f"Angle {number}")
+
+    def sizeHint(self):
+        size = super().sizeHint()
+        size.setWidth(min(160, self.fontMetrics().horizontalAdvance(self.toolTip()) + 20))
+        return size
+
+    def set_name(self, name):
+        self.setToolTip(name)
+        self.setText(elide(self, name, self.width() - 16).replace("&", "&&"))
+        self.updateGeometry()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.setText(elide(self, self.toolTip(), self.width() - 16).replace("&", "&&"))
 
 
 def load_bundle(directory):
@@ -265,7 +296,11 @@ class MainWindow(QMainWindow):
         subtitle.setObjectName("muted")
         layout.addWidget(subtitle)
         self.sources, self.sources2 = QComboBox(), QComboBox()
-        self.populate_sources([])
+        self.inputs = (self.sources, self.sources2)
+        for combo in self.inputs:
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(12)
+            combo.currentIndexChanged.connect(self.update_input_titles)
         row = QHBoxLayout()
         row.addWidget(QLabel("INPUT 1"))
         row.addWidget(self.sources,1)
@@ -295,6 +330,8 @@ class MainWindow(QMainWindow):
         row.addWidget(self.mode)
         row.addStretch()
         self.angles = QComboBox()
+        self.angles.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.angles.setMaximumWidth(185)
         self.angles.currentIndexChanged.connect(self.switch_angle)
         self.angles.setToolTip("Select the angle for frame stepping, clip marks and zoom")
         row.addWidget(self.angles)
@@ -330,9 +367,12 @@ class MainWindow(QMainWindow):
         p = QVBoxLayout(side)
         p.setContentsMargins(10,0,0,0)
         p.setSpacing(5)
-        self.live_views, self.camera_infos = [], []
+        self.live_views, self.camera_infos, self.live_titles = [], [], []
         for angle in (1,2):
-            p.addWidget(QLabel(f"ANGLE {angle} / LIVE MONITOR"))
+            title = QLabel()
+            title.setTextFormat(Qt.TextFormat.PlainText)
+            self.live_titles.append(title)
+            p.addWidget(title)
             view = VideoView("Camera disconnected")
             p.addWidget(view,1)
             info = QLabel("No input connected")
@@ -340,6 +380,7 @@ class MainWindow(QMainWindow):
             p.addWidget(info)
             self.live_views.append(view)
             self.camera_infos.append(info)
+        self.populate_sources([])
         self.help_text = QLabel()
         self.help_text.setObjectName("muted")
         self.help_text.setWordWrap(True)
@@ -448,7 +489,10 @@ class MainWindow(QMainWindow):
         row.addWidget(self.preview_button)
         row.addWidget(self.delete_button)
         self.export_angles = QComboBox()
+        self.export_angles.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.export_angles.setMinimumWidth(145)
+        self.export_angles.setMaximumWidth(195)
+        self.export_angles.currentTextChanged.connect(self.export_angles.setToolTip)
         row.addWidget(self.export_angles)
         self.export_format = QComboBox()
         self.export_format.setMinimumWidth(110)
@@ -465,6 +509,7 @@ class MainWindow(QMainWindow):
         cp.addLayout(row)
         self.clip_info = QLabel("Clips are saved with the session. Centered clips wait for future footage while recording.")
         self.clip_info.setObjectName("muted")
+        self.clip_info.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         cp.addWidget(self.clip_info)
         row = QHBoxLayout()
         self.progress = QProgressBar()
@@ -488,9 +533,8 @@ class MainWindow(QMainWindow):
         row.addWidget(self.fullscreen_split)
         self.angle_buttons = []
         for i in range(2):
-            angle = self.button(f"Angle {i+1}", lambda checked=False, i=i: self.select_angle(i))
-            angle.setCheckable(True)
-            angle.setAutoExclusive(True)
+            angle = AngleButton(i+1)
+            angle.clicked.connect(lambda checked=False, i=i: self.select_angle(i))
             self.angle_buttons.append(angle)
             row.addWidget(angle)
         self.zoom_button = self.button("Zoom 1×", self.cycle_zoom)
@@ -616,6 +660,7 @@ class MainWindow(QMainWindow):
     def sync_views(self):
         split = self.split_button.isChecked()
         active = max(0, self.angles.currentIndex())
+        self.angles.setToolTip(f"{self.angle_name(active)} · Select the angle for frame stepping, clip marks and zoom")
         self.fullscreen_split.setText("Single" if split else "Both")
         self.fullscreen_split.setToolTip(self.split_button.toolTip())
         grid = self._fullscreen_page.layout() if self._fullscreen_page else self.review_layout
@@ -625,7 +670,7 @@ class MainWindow(QMainWindow):
             badge.setVisible(split)
             color = "#166951" if i == active else "#243645"
             badge.setStyleSheet(f"background: {color}; color: white; padding: 4px 8px; border-radius: 4px;")
-            badge.setText(f"Angle {i+1}")
+            badge.setText(self.angle_name(i))
             badge.adjustSize()
         self.label_button(self.zoom_button, f"Zoom {self.review_view.zoom}×", "zoom")
         self.tick_review()
@@ -739,17 +784,44 @@ class MainWindow(QMainWindow):
             in_context = name not in ("zoom", "hide", "exit") or self._fullscreen_page is not None
             shortcut.setEnabled(in_context and (not typing or global_key))
 
-    def populate_sources(self,found):
-        for combo in (self.sources,self.sources2):
+    def input_name(self, source):
+        return self.cameras[source].name
+
+    def input_description(self, source):
+        camera = self.cameras[source]
+        label = camera.name
+        if isinstance(source, int) and label != f"Camera {source}":
+            label += f" · #{source}"
+        return f"{label} · {self.input_details[source]}"
+
+    def update_input_titles(self):
+        for i, (combo, title) in enumerate(zip(self.inputs, self.live_titles)):
+            source = combo.currentData()
+            text = f"LIVE {i+1} · {self.input_name(source)}" if source is not None else f"LIVE {i+1} · Disabled"
+            title.setText(elide(title, text, 240))
+            title.setToolTip(text)
+            combo.setToolTip(f"Input {i+1} · {combo.currentText()}")
+
+    def populate_sources(self, found, devices=None):
+        self.cameras = dict(devices or {})
+        self.input_details = {}
+        for i, source in enumerate(("demo", "demo-2"), 1):
+            self.cameras[source] = Camera(source, f"Demo angle {i}")
+            self.input_details[source] = "synthetic footage"
+        for index, resolution in found:
+            self.cameras.setdefault(index, Camera(index, f"Camera {index}"))
+            self.input_details[index] = resolution
+        for combo in self.inputs:
+            combo.blockSignals(True)
             combo.clear()
             if combo is self.sources2:
                 combo.addItem("Disabled · single-camera recording",None)
-            combo.addItem("Demo angle 1 · synthetic footage","demo")
-            combo.addItem("Demo angle 2 · synthetic footage","demo-2")
-            for index,label in found:
-                combo.addItem(label,index)
+            for source in self.input_details:
+                combo.addItem(self.input_description(source), source)
+            combo.blockSignals(False)
         if found:
             self.sources.setCurrentIndex(2)
+        self.update_input_titles()
 
     def cameras_ready(self):
         return bool(self.workers) and self._reconnect is None and not self._stopping and all(
@@ -808,16 +880,18 @@ class MainWindow(QMainWindow):
     def scan(self):
         if self.workers or self.scan_job is not None:
             return
-        self.scan_job = Job(discover_cameras)
+        self.scan_job = Job(lambda: (discover_cameras(), camera_devices()))
         self.statusBar().showMessage("Scanning camera indices 0–9…")
         self.update_enabled()
 
     def add_index(self):
         index,ok = QInputDialog.getInt(self,"Camera index","OpenCV camera index:",0,0,255)
         if ok:
-            for combo in (self.sources,self.sources2):
+            self.cameras.setdefault(index, Camera(index, f"Camera {index}"))
+            self.input_details.setdefault(index, "manual index")
+            for combo in self.inputs:
                 if combo.findData(index)<0:
-                    combo.addItem(f"Camera {index} · manual index",index)
+                    combo.addItem(self.input_description(index),index)
             self.statusBar().showMessage(f"Camera {index} added to both input menus.")
 
     def connect_camera(self):
@@ -915,6 +989,10 @@ class MainWindow(QMainWindow):
         if errors:
             self.report("Could not close all tracks: "+"; ".join(errors))
 
+    def angle_name(self, index):
+        name = self.stores[index].camera_name if index < len(self.stores) else ""
+        return angle_label(index, name)
+
     def _attach(self,path,stores,book,live=False):
         self._release_stores()
         self.session_path,self.stores,self.book = Path(path),stores,book
@@ -925,9 +1003,12 @@ class MainWindow(QMainWindow):
         self.angles.blockSignals(True)
         self.angles.clear()
         self.export_angles.clear()
-        for i in range(len(stores)):
-            self.angles.addItem(f"Angle {i+1}")
-            self.export_angles.addItem(f"Export angle {i+1}",[i])
+        for i, button in enumerate(self.angle_buttons):
+            name = self.angle_name(i)
+            button.set_name(name)
+            if i < len(stores):
+                self.angles.addItem(name)
+                self.export_angles.addItem(f"Export {name}", [i])
         if len(stores)>1:
             self.export_angles.addItem("Both angles",list(range(len(stores))))
         self.angles.setCurrentIndex(0)
@@ -978,10 +1059,9 @@ class MainWindow(QMainWindow):
     def _start_session(self, fmt):
         stores = []
         try:
-            names = [self.sources.currentText()]
-            if len(self.workers)>1:
-                names.append(self.sources2.currentText())
-            path,stores = create_session_tracks(self.root, names, recording=asdict(fmt))
+            sources = [self.input_description(w.source) for w in self.workers]
+            names = [self.input_name(w.source) for w in self.workers]
+            path,stores = create_session_tracks(self.root, sources, recording=asdict(fmt), camera_names=names)
             self._record_origin = time.monotonic()+.1
             for w,store in zip(self.workers,stores):
                 w.start_recording(store, self._record_origin, fmt)
@@ -1185,7 +1265,7 @@ class MainWindow(QMainWindow):
                 self._selected_clip_id = clip.id
             state = clip.status(self.stores,self.recording)
             detail = "Waiting for footage after the replay point" if state=="Waiting" else clip.note
-            self.clip_info.setText(f"{clock(clip.start)} → {clock(clip.end)} · {state} · Created on angle {clip.angle+1}"+(" · "+detail if detail else ""))
+            self.clip_info.setText(f"{clock(clip.start)} → {clock(clip.end)} · {state} · Created on {self.angle_name(clip.angle)}"+(" · "+detail if detail else ""))
             self.clip_info.setToolTip(self.clip_info.text())
         else:
             self.clip_info.setText("Clips are saved with the session. Centered clips wait for future footage while recording.")
@@ -1243,8 +1323,9 @@ class MainWindow(QMainWindow):
             if job.error:
                 self.statusBar().showMessage("Camera scan failed: "+job.error)
             else:
-                self.populate_sources(job.result)
-                self.statusBar().showMessage(f"Found {len(job.result)} camera(s). Choose inputs, then connect.")
+                found, devices = job.result
+                self.populate_sources(found, devices)
+                self.statusBar().showMessage(f"Found {len(found)} camera(s). Choose inputs, then connect.")
         if self.load_job is not None and self.load_job.done.is_set():
             job,self.load_job = self.load_job,None
             if job.error:
@@ -1327,7 +1408,7 @@ class MainWindow(QMainWindow):
         number = i + 1
         if not count or store.in_gap(index, position):
             self._last_review[i] = -1
-            self.view_badges[i].setText(f"Angle {number}")
+            self.view_badges[i].setText(elide(view, self.angle_name(i), view.width()-32))
             self.view_badges[i].adjustSize()
             text = f"Angle {number} offline at this time" if count else "No recorded frames available for this angle"
             view.clear_frame(text)
@@ -1347,7 +1428,9 @@ class MainWindow(QMainWindow):
         if self.split_button.isChecked():
             badge = self.view_badges[i]
             note = " · Out of range" if outside and abs(current-position) > .1 else ""
-            badge.setText(f"Angle {number}  ·  {offset}{note}")
+            timing = f"  ·  {offset}{note}"
+            available = view.width() - 32 - badge.fontMetrics().horizontalAdvance(timing)
+            badge.setText(elide(badge, self.angle_name(i), max(35, available)) + timing)
             badge.adjustSize()
         suffix = " · outside this angle's recorded range" if outside else ""
         return f"Frame {index+1:,} / {count:,}", f"Angle {number} frame: {clock(current)} · offset {offset}{suffix}"

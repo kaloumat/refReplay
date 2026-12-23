@@ -22,6 +22,7 @@ PYTHON_SOURCES={
  'nuget':(f'https://api.nuget.org/v3-flatcontainer/python/{PYTHON_VERSION}/python.{PYTHON_VERSION}.nupkg',
           'f54ba67c9951c3d773ea47d2bb095150c037c399f0423a968bcda22809241784')}
 WHEELS={
+ 'cv2_enumerate_cameras-1.4.0-cp310-abi3-win_amd64.whl':'0dcc60c0cc1638bbfb381d0430391d3aabb70324e5eef338d018831207813060',
  'av-17.1.0-cp311-abi3-win_amd64.whl':'5df5c1172ef1cf65a1529d612f7da7798ce2cf82c1ff7212466b538a6cc7214c',
  'numpy-2.5.4-cp314-cp314-win_amd64.whl':'2ca144f15135b6212a5c47b1e2aeca6e412f102f95a2d5d88d8aec77eb255de3',
  'opencv_python_headless-5.0.0.93-cp37-abi3-win_amd64.whl':'829717b6a95554f273e49e357cee3b3a2a26b6f4842fbc1bed2b45bdd8f87e0e',
@@ -124,7 +125,8 @@ def main():
   if any(not (wheels/name).exists() for name in WHEELS):
    subprocess.run([sys.executable,'-m','pip','download','--dest',str(wheels),'--platform','win_amd64',
      '--python-version','3.14','--implementation','cp','--abi','cp314','--only-binary=:all:',
-     'av==17.1.0','PySide6-Essentials==6.12.0','shiboken6==6.12.0','opencv-python-headless==5.0.0.93','numpy==2.5.4'],check=True)
+     'av==17.1.0','PySide6-Essentials==6.12.0','shiboken6==6.12.0','opencv-python-headless==5.0.0.93',
+     'cv2-enumerate-cameras==1.4.0','numpy==2.5.4'],check=True)
   for name,expected in WHEELS.items():
    if sha(wheels/name)!=expected:raise ValueError('Wheel checksum mismatch: '+name)
   extract_python(archive,runtime)

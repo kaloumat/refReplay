@@ -2,7 +2,7 @@ Tatami Replay includes unmodified upstream Windows runtime binaries:
 
 CPython 3.14.10: https://www.python.org/downloads/release/python-31410/
 Alternative distribution from the Python Software Foundation: https://www.nuget.org/packages/python/3.14.10
-License: payload-0.15.0/runtime/LICENSE.txt
+License: payload-0.16.0/runtime/LICENSE.txt
 Source: https://www.python.org/ftp/python/3.14.10/Python-3.14.10.tar.xz
 
 PySide6 Essentials and Shiboken6 6.12.0, including Qt and MSVC runtime DLLs:
@@ -19,6 +19,10 @@ OpenCV headless Python 5.0.0.93:
 https://pypi.org/project/opencv-python-headless/5.0.0.93/
 https://github.com/opencv/opencv-python
 All supplied third-party and video codec notices are retained.
+
+cv2-enumerate-cameras 1.4.0 (MIT):
+https://github.com/lukehugh/cv2_enumerate_cameras
+License: runtime/Lib/site-packages/cv2_enumerate_cameras-1.4.0.dist-info/licenses/LICENSE
 
 PyAV 17.1.0 (BSD-3-Clause): https://pypi.org/project/av/17.1.0/
 https://github.com/PyAV-Org/PyAV/tree/v17.1.0
