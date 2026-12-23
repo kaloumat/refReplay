@@ -297,13 +297,18 @@ class MainWindow(QMainWindow):
         layout.addWidget(subtitle)
         self.sources, self.sources2 = QComboBox(), QComboBox()
         self.inputs = (self.sources, self.sources2)
-        for combo in self.inputs:
+        self.rename_buttons = []
+        for i, combo in enumerate(self.inputs):
             combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             combo.setMinimumContentsLength(12)
             combo.currentIndexChanged.connect(self.update_input_titles)
+            rename = self.button("Rename…", lambda checked=False, i=i: self.rename_camera(i))
+            rename.setToolTip(f"Set or clear a custom name for input {i+1}")
+            self.rename_buttons.append(rename)
         row = QHBoxLayout()
         row.addWidget(QLabel("INPUT 1"))
         row.addWidget(self.sources,1)
+        row.addWidget(self.rename_buttons[0])
         self.scan_button = self.button("Scan cameras",self.scan)
         self.index_button = self.button("Add index…",self.add_index)
         self.connect_button = self.button("Connect cameras",self.connect_camera)
@@ -314,6 +319,7 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         row.addWidget(QLabel("INPUT 2"))
         row.addWidget(self.sources2,1)
+        row.addWidget(self.rename_buttons[1])
         self.open_button = self.button("Open saved session…",self.open_saved)
         self.folder_button = self.button("Recording location…",self.choose_root)
         row.addWidget(self.open_button)
@@ -785,7 +791,8 @@ class MainWindow(QMainWindow):
             shortcut.setEnabled(in_context and (not typing or global_key))
 
     def input_name(self, source):
-        return self.cameras[source].name
+        camera = self.cameras[source]
+        return camera.alias(self.settings) or camera.name
 
     def input_description(self, source):
         camera = self.cameras[source]
@@ -793,6 +800,34 @@ class MainWindow(QMainWindow):
         if isinstance(source, int) and label != f"Camera {source}":
             label += f" · #{source}"
         return f"{label} · {self.input_details[source]}"
+
+    def input_label(self, source):
+        alias = self.cameras[source].alias(self.settings)
+        description = self.input_description(source)
+        return f"{alias} · {description}" if alias else description
+
+    def rename_camera(self, index):
+        source = self.inputs[index].currentData()
+        if source is None or self.recording or self._encoder_job is not None:
+            return
+        camera = self.cameras[source]
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle(f"Rename camera · Input {index+1}")
+        dialog.setLabelText(f"{self.input_description(source)}\nClear the field to restore the device name.")
+        dialog.setTextValue(camera.alias(self.settings))
+        edit = dialog.findChild(QLineEdit)
+        edit.setMaxLength(64)
+        edit.setPlaceholderText(camera.name)
+        edit.setClearButtonEnabled(True)
+        dialog.setOkButtonText("Save")
+        if dialog.exec():
+            camera.save_alias(self.settings, dialog.textValue())
+            for combo in self.inputs:
+                combo.setItemText(combo.findData(source), self.input_label(source))
+            self.update_input_titles()
+            if self.settings.status() != QSettings.Status.NoError:
+                self.report("Camera name applied for this run but could not be saved.")
+        dialog.deleteLater()
 
     def update_input_titles(self):
         for i, (combo, title) in enumerate(zip(self.inputs, self.live_titles)):
@@ -817,7 +852,7 @@ class MainWindow(QMainWindow):
             if combo is self.sources2:
                 combo.addItem("Disabled · single-camera recording",None)
             for source in self.input_details:
-                combo.addItem(self.input_description(source), source)
+                combo.addItem(self.input_label(source), source)
             combo.blockSignals(False)
         if found:
             self.sources.setCurrentIndex(2)
@@ -835,6 +870,8 @@ class MainWindow(QMainWindow):
         ready = self.cameras_ready()
         for widget in (self.sources,self.sources2,self.scan_button,self.index_button):
             widget.setEnabled(not connected and not busy and not scanning)
+        for combo, rename in zip(self.inputs, self.rename_buttons):
+            rename.setEnabled(combo.currentData() is not None and not (self.recording or busy or scanning))
         self.connect_button.setEnabled(not busy and not scanning and not self._stopping)
         self.connect_button.setText("Disconnect cameras" if connected else "Connect cameras")
         self.record_button.setEnabled(self.recording or (ready and not busy and not exporting))
@@ -891,7 +928,7 @@ class MainWindow(QMainWindow):
             self.input_details.setdefault(index, "manual index")
             for combo in self.inputs:
                 if combo.findData(index)<0:
-                    combo.addItem(self.input_description(index),index)
+                    combo.addItem(self.input_label(index),index)
             self.statusBar().showMessage(f"Camera {index} added to both input menus.")
 
     def connect_camera(self):

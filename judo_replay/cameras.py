@@ -1,5 +1,6 @@
 """Names for camera inputs. Capture and playback still use numeric indices."""
 from dataclasses import dataclass
+import hashlib
 import logging
 from pathlib import Path
 import platform
@@ -24,6 +25,25 @@ class Camera:
     source: int | str
     name: str
     identity: str = ""
+
+    @property
+    def settings_key(self):
+        # The raw device path can contain serial numbers and settings separators.
+        if self.identity:
+            digest = hashlib.sha256(self.identity.encode("utf-8")).hexdigest()
+            return f"cameraNames/device-{digest}"
+        return f"cameraNames/source-{self.source}"
+
+    def alias(self, settings):
+        return clean_name(settings.value(self.settings_key, ""))
+
+    def save_alias(self, settings, value):
+        alias = clean_name(value)
+        if alias:
+            settings.setValue(self.settings_key, alias)
+        else:
+            settings.remove(self.settings_key)
+        settings.sync()
 
 
 def linux_device_ids():

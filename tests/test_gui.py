@@ -896,6 +896,87 @@ def test_native_camera_names_live_replay_and_fullscreen(window, monkeypatch):
             store.close()
 
 
+def rename_input(qt, window, index, name, *, save=True):
+    from PySide6.QtCore import QTimer
+
+    def edit():
+        dialog = qt.activeModalWidget()
+        dialog.setTextValue(name)
+        if save:
+            dialog.accept()
+        else:
+            dialog.reject()
+
+    wait_for(lambda: window.rename_buttons[index].isEnabled(), qt)
+    QTimer.singleShot(0, edit)
+    window.rename_buttons[index].click()
+
+
+def test_alias_tracks_device_when_identical_cameras_change_indices(window):
+    qt, w, errors = window
+    assert not w.rename_buttons[1].isEnabled()
+    found = [(0, "1920 × 1080"), (1, "1280 × 720")]
+    w.populate_sources(found, {0: gui.Camera(0, "USB Camera", "first"),
+                               1: gui.Camera(1, "USB Camera", "second")})
+    w.sources2.setCurrentIndex(w.sources2.findData(1))
+    rename_input(qt, w, 0, "  Levá  strana  ")
+    rename_input(qt, w, 1, "Pravá strana")
+    assert w.sources.currentText().startswith("Levá strana · USB Camera")
+    assert w.sources2.currentText().startswith("Pravá strana · USB Camera")
+    assert "Levá strana" in w.live_titles[0].text()
+    assert "Pravá strana" in w.live_titles[1].text()
+    assert w.sources.currentData() == 0 and w.sources2.currentData() == 1
+    w.settings = gui.QSettings(w.settings.fileName(), gui.QSettings.Format.IniFormat)
+    w.populate_sources(found, {0: gui.Camera(0, "USB Camera", "second"),
+                               1: gui.Camera(1, "USB Camera", "first")})
+    assert w.sources.currentText().startswith("Pravá strana")
+    w.sources2.setCurrentIndex(w.sources2.findData(1))
+    assert w.sources2.currentText().startswith("Levá strana")
+    rename_input(qt, w, 0, "New name", save=False)
+    assert w.input_name(0) == "Pravá strana"
+    rename_input(qt, w, 0, "  ")
+    assert w.input_name(0) == "USB Camera" and not w.settings.contains(w.cameras[0].settings_key)
+    assert w.input_name(1) == "Levá strana" and not errors
+
+
+def test_alias_is_saved_with_session_and_independent_of_live_inputs(window, monkeypatch):
+    import json
+
+    qt, w, errors = window
+    rename_input(qt, w, 0, "Left side")
+    w.sources2.setCurrentIndex(w.sources2.findData("demo-2"))
+    rename_input(qt, w, 1, "Technical table")
+    connect_record(qt, w)
+    assert all(not b.isEnabled() for b in w.rename_buttons)
+    assert "Left side" in w.angles.currentText()
+    w.split_button.click()
+    assert "Technical table" in w.view_badges[1].text()
+    assert "Technical table" in w.export_angles.itemText(1)
+    folder = w.session_path
+    tracks = json.loads((folder / "session.json").read_text())["tracks"]
+    assert tracks[0]["name"] == "Left side" and tracks[0]["source"].startswith("Demo angle 1")
+    assert tracks[1]["name"] == "Technical table"
+    w.stop_recording()
+    rename_input(qt, w, 0, "Changed")
+    assert "Changed" in w.live_titles[0].text() and "Left side" in w.angles.currentText()
+    monkeypatch.setattr(gui.QFileDialog, "getExistingDirectory", lambda *args: str(folder))
+    w.open_saved()
+    wait_for(lambda: w.load_job is None, qt)
+    assert "Left side" in w.angles.currentText()
+    assert "Technical table" in w.angle_buttons[1].toolTip() and not errors
+
+
+def test_manual_camera_index_can_be_named(window, monkeypatch):
+    qt, w, errors = window
+    monkeypatch.setattr(gui.QInputDialog, "getInt", lambda *args: (17, True))
+    w.add_index()
+    w.sources.setCurrentIndex(w.sources.findData(17))
+    rename_input(qt, w, 0, "Backup")
+    assert w.sources.currentText().startswith("Backup · Camera 17")
+    assert w.sources2.itemText(w.sources2.findData(17)) == w.sources.currentText()
+    assert not errors
+
+
 def test_custom_shortcuts_save_validate_disable_and_restore(window):
     from PySide6.QtCore import QTimer, Qt
     from PySide6.QtGui import QKeySequence

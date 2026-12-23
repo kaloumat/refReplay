@@ -1,7 +1,7 @@
-TATAMI REPLAY 0.16.0 - WINDOWS X64
+TATAMI REPLAY 0.17.0 - WINDOWS X64
 
 Extract the download ZIP, then run:
-TatamiReplay-0.16.0-Windows-x64-Setup.exe
+TatamiReplay-0.17.0-Windows-x64-Setup.exe
 
 Python and all required dependencies are included. Installation is offline,
 for the current user, with Start menu and optional desktop shortcuts.
@@ -18,7 +18,8 @@ The Start menu Runtime diagnostics shortcut checks Qt, synthetic two-camera
 storage, H.264 FLV recording, MP4 and AVI export. It does not access cameras. Its report is saved to:
 %LOCALAPPDATA%\TatamiReplay\diagnostics.json
 
-Press S with two recorded angles for side-by-side replay. F11 toggles
+Use Rename beside either input to set a custom camera name. Clear it and
+save to restore the automatic name. Press S for side-by-side replay. F11 toggles
 fullscreen. Change the default keys in Settings > Keyboard shortcuts.
 FLV H.264 high quality can use NVIDIA, Intel or AMD hardware encoding.
 

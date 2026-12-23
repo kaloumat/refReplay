@@ -1,4 +1,4 @@
-# Tatami Replay 0.16.0
+# Tatami Replay 0.17.0
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -109,6 +109,17 @@ The input menus show the camera's device name, OpenCV index and resolution
 when available. Windows uses DirectShow, Linux uses V4L2 and macOS uses
 AVFoundation. If a driver provides no name, the camera keeps its numbered
 label. The index distinguishes cameras that report the same model name.
+
+Choose **Rename…** beside either selected input before recording. Enter a
+name such as **Left side** and select **Save**. The custom name takes
+priority. Clear the field and save to restore the automatic name. This also
+works with demo sources and manually added camera indices.
+
+Names persist across restarts. When the driver supplies a stable device ID,
+the name follows the camera between inputs and through index changes.
+Otherwise the name follows the port or input index. Check the live pictures
+after moving cables. Renaming a camera affects the live view and future
+recordings. Existing sessions retain the names used when recording started.
 
 Live monitors show the selected inputs. Replay, fullscreen controls and
 clip selection use the camera names saved with the recording. Angle numbers
