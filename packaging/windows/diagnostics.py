@@ -16,6 +16,7 @@ def main():
     try:
         import av
         import cv2
+        import cv2_enumerate_cameras
         import numpy as np
         from PySide6.QtWidgets import QApplication,QLabel
         from judo_replay.storage import create_session_tracks,open_session_tracks
@@ -25,6 +26,7 @@ def main():
         app=QApplication([]);label=QLabel('Tatami Replay diagnostics');label.show();app.processEvents()
         assert not label.grab().isNull()
         result.update(qt_widgets=True,pyav=av.__version__,opencv=cv2.__version__,numpy=np.__version__,encoders={})
+        result['camera_enumeration'] = cv2_enumerate_cameras.__version__
         result['h264_auto_two_720p_inputs'] = prepare_recording(
             replace(H264, encoder='auto'), [(1280, 720)] * 2).encoder
         with tempfile.TemporaryDirectory(prefix='TatamiReplay-check-') as folder:

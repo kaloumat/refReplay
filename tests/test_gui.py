@@ -23,6 +23,7 @@ def window(tmp_path,monkeypatch):
     qt=QApplication.instance() or QApplication([])
     qt.setStyle('Fusion');qt.setStyleSheet(gui.STYLE)
     monkeypatch.setattr(gui,'discover_cameras',lambda:[])
+    monkeypatch.setattr(gui,'camera_devices',lambda:{})
     settings=gui.QSettings(str(tmp_path/"settings.ini"),gui.QSettings.Format.IniFormat)
     w=gui.MainWindow(tmp_path,settings)
     errors=[]
@@ -837,6 +838,62 @@ def test_side_by_side_tracks_one_clock_and_independent_zoom(window, tmp_path):
     assert not w.split_button.isChecked() and not w.split_button.isEnabled()
     assert left.isVisible() and not right.isVisible()
     assert not errors
+
+
+def test_native_camera_names_live_replay_and_fullscreen(window, monkeypatch):
+    from judo_replay import capture
+    from judo_replay.storage import open_session_tracks
+
+    qt, w, errors = window
+    name = "USB capture & video " * 3
+    name = name.strip()
+    devices = {7: gui.Camera(7, name, "device-a"), 3: gui.Camera(3, name, "device-b")}
+    monkeypatch.setattr(gui, "camera_devices", lambda: devices)
+    monkeypatch.setattr(gui, "discover_cameras", lambda: [(3, "640 × 360"), (7, "640 × 360")])
+    w.scan_button.click()
+    wait_for(lambda: w.scan_job is None, qt)
+    assert w.sources.currentData() == 3 and name in w.sources.currentText()
+    assert "#3" in w.sources.currentText()
+    w.sources2.setCurrentIndex(w.sources2.findData(7))
+    assert "#7" in w.sources2.currentText() and name in w.live_titles[1].toolTip()
+    # Keep the source indices during setup and use synthetic frames for capture.
+    class Camera:
+        def __init__(self, source):
+            self.frame = capture.demo_frame(0, 1 if source == 3 else 2)
+
+        def isOpened(self):
+            return True
+
+        def set(self, *args):
+            pass
+
+        def read(self):
+            time.sleep(.025)
+            return True, self.frame
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(capture, "open_camera", Camera)
+    w.connect_button.click()
+    wait_for(lambda: w.record_button.isEnabled(), qt)
+    w.record_button.click()
+    wait_for(lambda: w.recording and all(len(s) >= 5 for s in w.stores), qt)
+    w.split_button.click()
+    assert w.angles.currentText() == f"1 · {name}" and name in w.export_angles.itemText(1)
+    assert w.view_badges[1].text().startswith("2 · USB capture")
+    w.toggle_picture_fullscreen()
+    QTest.qWait(120)
+    assert w.isFullScreen() and w.width() <= w.screen().geometry().width()
+    assert name in w.angle_buttons[1].toolTip()
+    w.exit_picture_fullscreen()
+    w.stop_recording()
+    saved = open_session_tracks(w.session_path)
+    try:
+        assert [s.camera_name for s in saved] == [name, name] and not errors
+    finally:
+        for store in saved:
+            store.close()
 
 
 def test_custom_shortcuts_save_validate_disable_and_restore(window):

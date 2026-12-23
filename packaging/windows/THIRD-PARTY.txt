@@ -20,6 +20,10 @@ https://pypi.org/project/opencv-python-headless/5.0.0.93/
 https://github.com/opencv/opencv-python
 All supplied third-party and video codec notices are retained.
 
+cv2-enumerate-cameras 1.4.0 (MIT):
+https://github.com/lukehugh/cv2_enumerate_cameras
+License: runtime/Lib/site-packages/cv2_enumerate_cameras-1.4.0.dist-info/licenses/LICENSE
+
 PyAV 17.1.0 (BSD-3-Clause): https://pypi.org/project/av/17.1.0/
 https://github.com/PyAV-Org/PyAV/tree/v17.1.0
 The wheel includes FFmpeg and x264 libraries with separate licensing terms.
