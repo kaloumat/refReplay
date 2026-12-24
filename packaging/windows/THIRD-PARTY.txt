@@ -2,7 +2,7 @@ Tatami Replay includes unmodified upstream Windows runtime binaries:
 
 CPython 3.14.10: https://www.python.org/downloads/release/python-31410/
 Alternative distribution from the Python Software Foundation: https://www.nuget.org/packages/python/3.14.10
-License: payload-0.18.1/runtime/LICENSE.txt
+License: payload-0.19.0/runtime/LICENSE.txt
 Source: https://www.python.org/ftp/python/3.14.10/Python-3.14.10.tar.xz
 
 PySide6 Essentials and Shiboken6 6.12.0, including Qt and MSVC runtime DLLs:

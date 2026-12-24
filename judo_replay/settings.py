@@ -9,9 +9,9 @@ from .shortcuts import DEFAULT_KEYS, ShortcutEditor
 from .video import ENCODERS, H264, LOSSLESS, VIDEO_FORMATS
 
 LABELS = {
-    JPEG.codec: "JPEG  ·  Original",
     H264.codec: "FLV  ·  H.264 high quality",
     LOSSLESS.codec: "FLV  ·  H.264 RGB lossless",
+    JPEG.codec: "JPEG  ·  Original",
     WEBP.codec: "WebP  ·  Adjustable resolution",
 }
 # Zero in QSettings and the dropdown means no resizing.
@@ -20,7 +20,7 @@ WEBP_LIMITS = (0, 1920, 1280, 960, WEBP.max_edge)
 
 @dataclass(frozen=True)
 class RecordingPreferences:
-    codec: str = JPEG.codec
+    codec: str = H264.codec
     webp_quality: int = WEBP.quality
     delay: int = 0
     webp_max_edge: int | None = WEBP.max_edge
@@ -64,7 +64,7 @@ class RecordingPreferences:
         encoder = settings.value("recording/encoder", cls.encoder)
         if not isinstance(encoder, str) or encoder not in ENCODERS:
             encoder = cls.encoder
-        return cls(codec if isinstance(codec, str) and codec in LABELS else JPEG.codec,
+        return cls(codec if isinstance(codec, str) and codec in LABELS else cls.codec,
                    number("recording/webpQuality", cls.webp_quality, 1, 100),
                    delay, limit or None, number("recording/warningMinutes", cls.warning_minutes, 0, 180),
                    encoder)

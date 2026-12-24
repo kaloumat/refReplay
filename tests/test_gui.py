@@ -407,13 +407,44 @@ def test_closing_fullscreen_stops_recording_and_leaves_no_orphan_window(window):
     assert not errors
 
 
+def test_default_recording_is_high_quality_flv_on_both_inputs(window):
+    import json
+    from dataclasses import replace
+    from judo_replay.video import H264
+
+    qt, w, errors = window
+    assert w.preferences == gui.RecordingPreferences()
+    assert w.preferences.recording_format == replace(H264, encoder="auto")
+    assert "FLV" in w.format_label.text()
+    dialog = gui.SettingsDialog(w, w.preferences)
+    assert dialog.codec.currentData() == "h264" and "high quality" in dialog.codec.currentText()
+    dialog.close()
+    connect_record(qt, w)
+    recording = json.loads((w.session_path / "session.json").read_text())["recording"]
+    assert recording["codec"] == "h264" and recording["crf"] == 17
+    assert all(s.path.suffix == ".flv" and len(s) for s in w.stores)
+    assert w.transport.live and w.transport.live_delay == 0 and not errors
+
+
+def test_invalid_codec_uses_default_and_saved_jpeg_is_preserved(window):
+    from judo_replay.capture import JPEG
+
+    _, w, _ = window
+    w.settings.setValue("recording/codec", "unknown")
+    assert gui.RecordingPreferences.load(w.settings).codec == "h264"
+    w.settings.setValue("recording/codec", "jpeg")
+    w.settings.setValue("recording/replayDelay", 3)
+    saved = gui.RecordingPreferences.load(w.settings)
+    assert saved.recording_format == JPEG and saved.delay == 3
+
+
 def test_settings_and_compact_recording(window, tmp_path, monkeypatch):
     import json
     from PySide6.QtCore import Qt, QTimer
     from judo_replay.settings import RecordingPreferences
 
     qt, w, errors = window
-    assert w.preferences.codec == "jpeg" and w.preferences.delay == 0
+    assert w.preferences.codec == "h264" and w.preferences.delay == 0
 
     def choose_webp():
         dialog = qt.activeModalWidget()
@@ -800,17 +831,21 @@ def test_hardware_encoder_settings_and_cpu_fallback(window, monkeypatch):
     from judo_replay import video
 
     qt, w, errors = window
+    encoder_visibility = []
 
     def configure():
         dialog = qt.activeModalWidget()
-        assert not dialog.encoder.isVisible()
+        encoder_visibility.append(dialog.encoder.isVisible())
+        dialog.codec.setCurrentIndex(dialog.codec.findData("jpeg"))
+        encoder_visibility.append(dialog.encoder.isVisible())
         dialog.codec.setCurrentIndex(dialog.codec.findData("h264"))
-        assert dialog.encoder.isVisible()
+        encoder_visibility.append(dialog.encoder.isVisible())
         dialog.encoder.setCurrentIndex(dialog.encoder.findData("h264_nvenc"))
         dialog.accept()
 
     QTimer.singleShot(0, configure)
     w.settings_button.click()
+    assert encoder_visibility == [True, False, True]
     assert gui.RecordingPreferences.load(w.settings).encoder == "h264_nvenc"
     assert "NVIDIA" in w.format_label.text()
     probe = video.probe_encoders
@@ -864,6 +899,7 @@ def test_live_storage_and_configurable_warning(window, monkeypatch):
     w.apply_preferences(gui.RecordingPreferences(warning_minutes=0))
     remaining = capture.CaptureSettings.minimum_free_bytes + 100000
     w.record_button.click()
+    wait_for(lambda: w.recording, qt)
     assert "Measuring" in w.space_label.text()
     wait_for(lambda: "/h" in w.space_label.text(), qt)
     assert not w._storage_warning and "<1 min" in w.space_label.text()

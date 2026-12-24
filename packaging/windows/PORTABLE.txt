@@ -8,6 +8,8 @@ No installation or administrator privileges are required. The executable
 is unsigned. Windows may show an unknown-publisher warning.
 
 The app saves preferences and keyboard shortcuts in Data\settings.ini.
+New copies default to FLV H.264 high quality. An existing settings file
+keeps your saved recording format.
 Use Rename beside an input to save a camera name in the same file.
 Clear the name and save to restore the automatic device name.
 Recordings go to Data\recordings unless you choose a different location.

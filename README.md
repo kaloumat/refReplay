@@ -1,4 +1,4 @@
-# Tatami Replay 0.18.1
+# Tatami Replay 0.19.0
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -149,19 +149,21 @@ finalizes the session. Previously captured frames remain available for review.
 
 ## Recording settings
 
-Open **Settings** before starting a recording. The choice applies to both
-angles and is locked while recording. The portable copy saves preferences in
-`Data/settings.ini`. Installed copies use your user account.
+New installations default to **FLV · H.264 high quality** with automatic
+encoder selection and no added replay delay. Upgrading keeps your saved format,
+including JPEG. To change it, open **Settings → Recording** before recording.
+The selection applies to both angles and is locked while recording. The portable
+copy saves preferences in `Data/settings.ini`. Installed copies use your user account.
 
 | Recording format | Stored image | Default replay |
 | --- | --- | --- |
-| JPEG · Original (default) | Full input resolution, quality 92 | Latest recorded frame |
-| FLV · H.264 high quality | Full resolution, GPU H.264 or CPU x264 at CRF 17 | Latest recorded frame |
+| FLV · H.264 high quality (default) | Full resolution, GPU H.264 or CPU x264 at CRF 17 | Latest recorded frame |
 | FLV · H.264 RGB lossless | Exact captured BGR pixels, CRF 0 | Latest recorded frame |
+| JPEG · Original | Full input resolution, quality 92 | Latest recorded frame |
 | WebP · Adjustable resolution | Original or a long-side limit, quality 1–100 (default 35) | Latest recorded frame |
 
-For smaller recordings without downscaling, try **FLV · H.264 high quality**.
-The encoder can reuse detail from earlier frames. Fine detail and color can
+**FLV · H.264 high quality** saves space by reusing detail from earlier
+frames while retaining the input resolution. Fine detail and color can
 still change because this mode uses lossy compression and normally 4:2:0
 chroma sampling. For pixel-exact recordings, choose **FLV · H.264 RGB
 lossless**. This preserves the frames delivered by the camera driver. Sensor
