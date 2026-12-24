@@ -1,5 +1,4 @@
 """One replay clock across independent camera tracks."""
-from collections import deque
 
 
 class Transport:
@@ -13,10 +12,13 @@ class Transport:
         self.playing = False
         self.speed = 1.
         self._anchor_wall = self._anchor_media = 0.
-        self._clips = deque()
+        self.loop_clips = False
+        self._clips = []
+        self._clip_index = 0
 
     def attach(self, store, live=False, tracks=None, live_delay=0.):
         self._clips.clear()
+        self.loop_clips = False
         self.store, self.index = store, 0
         self.tracks = list(tracks) if tracks is not None else [store]
         self.position = store.timestamp(0) if len(store) else 0.
@@ -77,28 +79,42 @@ class Transport:
 
     @property
     def clip(self):
-        return self._clips[0] if self._clips else None
+        return self._clips[self._clip_index] if self._clips else None
 
     def play_clips(self, clips, now, recording=False):
         """Snapshot the ready clips so a growing live session cannot extend the queue."""
-        ready = deque(c for c in clips if c.status(self.tracks, recording) == "Ready")
+        # Keep the entire pass so Loop can be enabled halfway through Play all.
+        ready = [c for c in clips if c.status(self.tracks, recording) == "Ready"]
         if ready:
             self._clips = ready
+            self._clip_index = 0
             self._start_clip(now)
 
-    def _start_clip(self, now):
+    def _start_clip(self, now, *, keep_angle=False):
         self.live = False
-        self.store = self.tracks[self.clip.angle]
+        if not keep_angle:
+            self.store = self.tracks[self.clip.angle]
         self.position = self.clip.end if self.speed < 0 else self.clip.start
         self._map_position()
         self.play(now)
+
+    def _advance_clip(self, now):
+        if self._clip_index + 1 == len(self._clips) and not self.loop_clips:
+            self._clips.clear()
+            return
+        self._clip_index = (self._clip_index + 1) % len(self._clips)
+        # A reviewer may have switched angles to inspect the same action.
+        self._start_clip(now, keep_angle=len(self._clips) == 1)
 
     def remove_clip(self, clip):
         if self.clip == clip:
             self.playing = False
             self._clips.clear()
         elif clip in self._clips:
-            self._clips.remove(clip)
+            index = self._clips.index(clip)
+            del self._clips[index]
+            if index < self._clip_index:
+                self._clip_index -= 1
 
     def follow_live(self, delay=0.):
         self._clips.clear()
@@ -121,7 +137,5 @@ class Transport:
             if reached_end:
                 self.playing = False
                 if self.clip is not None:
-                    self._clips.popleft()
-                    if self._clips:
-                        self._start_clip(now)
+                    self._advance_clip(now)
         return self.index

@@ -444,6 +444,7 @@ class MainWindow(QMainWindow):
             self.review_buttons.append(b)
             row.addWidget(b)
         self.play_button = self.review_buttons[3]
+        self.playback_row = row
         row.addStretch()
         row.addWidget(QLabel("SPEED"))
         self.speed = QComboBox()
@@ -509,14 +510,22 @@ class MainWindow(QMainWindow):
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             sidebar.addWidget(label)
         row = QHBoxLayout()
+        self.clip_actions = row
         self.play_clip_button = self.button("▶ Play clip", self.play_selected_clip, "live")
         self.play_all_button = self.button("Play all", self.play_all_clips)
-        self.play_all_button.setToolTip("Play all ready clips once in creation order")
+        self.play_all_button.setToolTip("Play all ready clips in creation order")
+        self.loop_button = QPushButton("↻ Loop")
+        self.loop_button.setAccessibleName("Loop clip playback")
+        self.loop_button.setToolTip("Repeat the current clip or the entire Play all sequence")
+        self.loop_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.loop_button.setCheckable(True)
+        self.loop_button.toggled.connect(self.set_clip_loop)
         self.preview_button = self.button("Review",self.review_clip)
         self.preview_button.setToolTip("Pause at the selected clip's In point")
         self.delete_button = self.button("Delete",self.delete_clip)
         row.addWidget(self.play_clip_button)
         row.addWidget(self.play_all_button)
+        row.addWidget(self.loop_button)
         row.addStretch()
         row.addWidget(self.preview_button)
         row.addWidget(self.delete_button)
@@ -737,6 +746,7 @@ class MainWindow(QMainWindow):
         self.replay_controls.setContentsMargins(12, 4, 12, 10)
         self.sync_label.hide()
         self.fullscreen_actions.show()
+        self.playback_row.insertWidget(len(self.review_buttons), self.loop_button)
         self._fullscreen_page = page
         self.update_enabled()
         self.sync_views()
@@ -794,6 +804,8 @@ class MainWindow(QMainWindow):
             view.setStyleSheet("")
             self.review_layout.addWidget(view, 1, i)
         self.fullscreen_actions.hide()
+        self.clip_actions.insertWidget(self.clip_actions.indexOf(self.play_all_button) + 1, self.loop_button)
+        self.loop_button.show()
         self.sync_label.show()
         self.replay_controls.setContentsMargins(0, 0, 0, 0)
         self._normal_page.layout().insertWidget(self._controls_index, self.replay_controls)
@@ -938,6 +950,8 @@ class MainWindow(QMainWindow):
         self.clip_list.setEnabled(not busy)
         self.play_clip_button.setEnabled(state == "Ready" and not busy)
         self.play_all_button.setEnabled("Ready" in self._clip_states and not busy)
+        self.loop_button.setEnabled(self.play_all_button.isEnabled())
+        self.loop_button.setVisible(self._fullscreen_page is None or self.transport.clip is not None)
         self.preview_button.setEnabled(state in ("Ready", "Waiting") and not busy)
         self.delete_button.setEnabled(clip is not None and not busy and not exporting)
         self.export_button.setEnabled(state == "Ready" and not busy and not exporting)
@@ -1054,6 +1068,7 @@ class MainWindow(QMainWindow):
         self.stores = []
         self.store = self.book = None
         self.transport = Transport()
+        self.loop_button.setChecked(False)
         self._active_clip = None
         self.transport.speed = self.speed.currentData()
         self.mark_in = self.mark_out = None
@@ -1337,6 +1352,9 @@ class MainWindow(QMainWindow):
         self.clip_title.setToolTip(self.clip_title.text())
         self.clip_info.setToolTip(self.clip_info.text())
         self.update_enabled()
+
+    def set_clip_loop(self, enabled):
+        self.transport.loop_clips = enabled
 
     def play_selected_clip(self):
         clip = self.selected_clip()

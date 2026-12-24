@@ -1,7 +1,7 @@
-TATAMI REPLAY 0.19.0 - WINDOWS X64
+TATAMI REPLAY 0.20.0 - WINDOWS X64
 
 Extract the download ZIP, then run:
-TatamiReplay-0.19.0-Windows-x64-Setup.exe
+TatamiReplay-0.20.0-Windows-x64-Setup.exe
 
 Python and all required dependencies are included. Installation is offline,
 for the current user, with Start menu and optional desktop shortcuts.
@@ -26,6 +26,7 @@ encoding first, then CPU encoding. Upgrades keep your saved recording format.
 
 Double-click a ready clip in the Clips list to play it. Play all runs
 through the current session's ready clips in creation order.
+Turn on Loop to repeat a clip or the whole Play all sequence.
 
 The package is unsigned.
 Windows may display an unknown-publisher warning. Test it on the target laptop

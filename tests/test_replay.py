@@ -75,6 +75,68 @@ def test_clip_queue_skips_unfinished_clips_and_cancels_on_navigation(tmp_path):
             store.close()
 
 
+@pytest.mark.parametrize("speed", [0.5, -2])
+def test_loop_single_clip_preserves_pause_speed_and_review_angle(tmp_path, speed):
+    _, stores = populated(tmp_path)
+    try:
+        tr = Transport()
+        tr.attach(stores[0], tracks=stores)
+        clip = range_clip("Throw", .05, .17, 0, (0, 1))
+        start, stop = (clip.start, clip.end) if speed > 0 else (clip.end, clip.start)
+        tr.speed = speed
+        tr.loop_clips = True
+        tr.play_clips([clip], 0)
+        tr.switch_store(stores[1], .01)
+        tr.pause(.02)
+        tr.tick(2)
+        assert not tr.playing and tr.position == pytest.approx(start + .02 * speed)
+        tr.play(3)
+        for now in (4, 5):
+            tr.tick(now)
+            assert tr.playing and tr.clip == clip and tr.position == start
+            assert tr.store is stores[1] and tr.speed == speed
+        tr.loop_clips = False
+        tr.tick(6)
+        assert tr.position == stop and not tr.playing and tr.clip is None
+    finally:
+        for store in stores:
+            store.close()
+
+
+def test_loop_play_all_keeps_ready_snapshot_and_handles_deletion(tmp_path):
+    _, stores = populated(tmp_path)
+    try:
+        tr = Transport()
+        tr.attach(stores[0], tracks=stores)
+        first = range_clip("First", .05, .13, 0, (0, 1))
+        second = range_clip("Second", .025, .145, 1, (0, 1))
+        later = range_clip("Waiting", .15, .4, 0, (0, 1))
+        tr.play_clips([first, second, later], 0, recording=True)
+        tr.tick(1)
+        assert tr.clip == second
+        tr.loop_clips = True
+        stores[0].append(b"new", .5)
+        tr.tick(2)
+        assert tr.clip == first and tr.store is stores[0]
+        tr.tick(3)
+        tr.remove_clip(first)
+        tr.tick(4)
+        assert tr.clip == second and tr.store is stores[1] and tr.playing
+        tr.remove_clip(second)
+        assert not tr.playing and tr.clip is None
+        tr.play_clips([first, second], 5)
+        tr.tick(6)
+        tr.tick(7)
+        tr.loop_clips = False
+        tr.tick(8)
+        assert tr.clip == second
+        tr.tick(9)
+        assert not tr.playing and tr.clip is None and tr.position == second.end
+    finally:
+        for store in stores:
+            store.close()
+
+
 def test_concurrent_random_access_and_reopen(tmp_path):
     path,stores = create_session_tracks(tmp_path,["camera"])
     s=stores[0]

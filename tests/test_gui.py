@@ -158,6 +158,50 @@ def test_created_clip_list_plays_by_button_double_click_and_enter(window, tmp_pa
     assert w.transport.position == 1. and not w.transport.playing and not errors
 
 
+def test_clip_loop_button_in_normal_and_fullscreen_playback(window, monkeypatch):
+    from types import SimpleNamespace
+
+    qt, w, errors = window
+    loop = w.loop_button
+    assert not loop.isChecked() and not loop.isEnabled()
+    connect_record(qt, w)
+    w.seek(2)
+    w.set_in()
+    w.seek(10)
+    w.set_out()
+    w.create_marked()
+    clip = w.selected_clip()
+    now = time.monotonic()
+    monkeypatch.setattr(gui, "time", SimpleNamespace(monotonic=lambda: now))
+    loop.click()
+    assert loop.isChecked() and not w.transport.playing
+    w.play_clip_button.click()
+    now += 1
+    w.tick()
+    assert w.transport.playing and w.transport.position == clip.start and w.recording
+    w.toggle_picture_fullscreen()
+    qt.processEvents()
+    assert loop.isVisible() and loop.isChecked() and w.replay_controls.isAncestorOf(loop)
+    loop.click()
+    now += 1
+    w.tick()
+    assert not w.transport.playing and w.transport.position == clip.end
+    w.exit_picture_fullscreen()
+    qt.processEvents()
+    assert loop.isVisible() and not loop.isChecked()
+    w.play_all_button.click()
+    loop.click()
+    now += 1
+    w.tick()
+    assert w.transport.clip == clip and w.transport.playing
+    w.live_button.click()
+    w.tick()
+    assert w.transport.live and w.transport.clip is None and w.recording
+    w.stop_recording()
+    w._attach(w.session_path, *gui.load_bundle(w.session_path))
+    assert not loop.isChecked() and not w.transport.loop_clips and not errors
+
+
 def test_clip_list_becomes_playable_while_both_cameras_keep_recording(window):
     qt, w, errors = window
     connect_record(qt, w)
