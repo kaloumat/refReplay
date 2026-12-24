@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDia
     QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QProgressBar, QPushButton, QSizePolicy, QSlider, QSpinBox, QSplitter,
     QVBoxLayout, QWidget)
+from . import __version__
 from .cameras import Camera, angle_label, camera_devices
 from .capture import CaptureSettings, CaptureWorker, Job, discover_cameras
 from .clip_list import ClipList
@@ -215,7 +216,7 @@ class MainWindow(QMainWindow):
     def __init__(self, recording_root, settings=None):
         super().__init__()
         QApplication.setWindowIcon(QIcon(str(Path(__file__).with_name("tatami-replay.ico"))))
-        self.setWindowTitle("Tatami Replay · Judo referee workstation")
+        self.setWindowTitle(f"Tatami Replay {__version__} · Judo referee workstation")
         self.resize(1440,960)
         self.setMinimumSize(1100,860)
         self.root = Path(recording_root)
@@ -1588,6 +1589,7 @@ class MainWindow(QMainWindow):
 
 def main(portable_data=None):
     parser = argparse.ArgumentParser(description="Tatami Replay — dual-camera judo replay, clips and export")
+    parser.add_argument("--version", action="version", version=f"Tatami Replay {__version__}")
     root = portable_data if portable_data is not None else Path.home() / "JudoReplay"
     parser.add_argument("--recordings", type=Path, default=root / "recordings")
     args = parser.parse_args()
@@ -1596,6 +1598,7 @@ def main(portable_data=None):
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("TatamiReplay.Desktop")
     app = QApplication(sys.argv[:1])
+    app.setApplicationVersion(__version__)
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     settings = None

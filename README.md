@@ -1,4 +1,4 @@
-# Tatami Replay 0.18.0
+# Tatami Replay 0.18.1
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -16,8 +16,11 @@ unsigned. Close any running copy before starting another.
   Keep `portable.flag` and the payload folder beside the launcher. Settings,
   logs and default recordings live under `Data` in that folder. To upgrade,
   extract a new copy separately and move your `Data` folder into it.
-* **Installer** — Download **TatamiReplay-Windows-x64** with the run number.
+* **Installer** — Download `TatamiReplay-…-Windows-x64-Installer.zip`.
   Extract the ZIP and run the included `Setup.exe` file.
+
+The window title shows the installed version. From a source checkout, run
+`python -m judo_replay --version` to print it without opening a window.
 
 ## Install and run
 

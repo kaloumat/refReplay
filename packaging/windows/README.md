@@ -13,9 +13,18 @@ the other package silently and tests it independently. Use an artifact
 from a successful run. GitHub's artifact retention settings control how long
 it remains available.
 
+## Versioning
+
+Run `python packaging/version.py` from the repository root with Python 3.11+
+to check the app and packaging files against the version in `pyproject.toml`.
+Pass a higher `MAJOR.MINOR.PATCH` number to update all current references.
+Increment the minor version for new features and the patch version for fixes
+and packaging changes. The workflow checks the numbers before building and
+includes the version in both download names.
+
 ## Local builds
 
-The installer bundles the Tatami Replay 0.18.0 source, CPython 3.14.10,
+The installer bundles the Tatami Replay 0.18.1 source, CPython 3.14.10,
 PySide6 Essentials/Shiboken6 6.12.0, OpenCV headless 5.0.0.93,
 cv2-enumerate-cameras 1.4.0, PyAV 17.1.0
 and NumPy 2.5.4. All runtime archive/wheel hashes are pinned in build.py.
