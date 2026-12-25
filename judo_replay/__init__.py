@@ -1,2 +1,2 @@
 """Tatami Replay: local judo referee workstation."""
-__version__ = "0.20.1"
+__version__ = "0.21.0"

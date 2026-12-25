@@ -44,6 +44,83 @@ def connect_record(qt,w):
     wait_for(lambda:len(w.stores)==2 and all(len(s)>=14 for s in w.stores),qt)
 
 
+def attach_footage(w, tmp_path, *timestamps):
+    import numpy as np
+    from judo_replay.capture import JPEG
+    from judo_replay.storage import create_session_tracks
+
+    folder, tracks = create_session_tracks(tmp_path, list(range(len(timestamps))))
+    for angle, (track, times) in enumerate(zip(tracks, timestamps)):
+        for i, t in enumerate(times):
+            image = np.full((60, 120, 3), 20 + 100 * angle + i, np.uint8)
+            track.append(JPEG.encode(image), t)
+        track.finish()
+    w._attach(folder, tracks, ClipBook(folder))
+    w.tick()
+
+
+def test_auto_clip_on_out_uses_length_name_and_current_angle(window, tmp_path):
+    from PySide6.QtCore import Qt
+
+    qt, w, errors = window
+    attach_footage(w, tmp_path, [0., 1., 5., 8.], [.1, 1., 5., 8.])
+    assert not w.auto_clip_on_out.isChecked()
+    w.select_angle(1)
+    w.seek(1)
+    w.out_button.click()
+    assert w.mark_out == 1 and not w.book.clips
+    w.set_in()
+    w.auto_clip_on_out.click()
+    w.short_duration.setValue(2.5)
+    w.seek(3)
+    w.activateWindow()
+    w.clip_name.setFocus()
+    qt.processEvents()
+    QTest.keyClicks(w.clip_name, "Ippon")
+    QTest.keyClick(w.clip_name, Qt.Key.Key_Escape)
+    QTest.keyClick(w.review_view, Qt.Key.Key_O)
+    clip, = w.book.clips
+    assert (clip.name, clip.angle, clip.start, clip.end) == ("Ippon", 1, 5.5, 8.)
+    assert w.selected_clip() == clip and not w.clip_name.text()
+    assert (w.mark_in, w.mark_out) == (5.5, 8.)
+    w.seek(1)
+    w.out_button.click()
+    early = w.selected_clip()
+    assert (early.start, early.end) == (.1, 1.) and early.requested_start == -1.5
+    assert w.mark_in == early.start and "Trimmed" in early.note
+    w.seek(0)
+    w.clip_name.setText("Keep this")
+    w.out_button.click()
+    assert len(ClipBook.load(w.session_path).clips) == 2 and w.clip_name.text() == "Keep this"
+    assert not errors
+
+
+def test_auto_out_in_fullscreen_keeps_recording_and_remembers_length(window, tmp_path):
+    from PySide6.QtCore import Qt
+
+    qt, w, errors = window
+    connect_record(qt, w)
+    w.auto_clip_on_out.click()
+    w.short_duration.setValue(1.5)
+    w.toggle_picture_fullscreen()
+    qt.processEvents()
+    w.seek(8)
+    stamp = w.store.timestamp(8)
+    QTest.keyClick(w.review_view, Qt.Key.Key_O)
+    clip, = w.book.clips
+    assert clip.requested_start == pytest.approx(stamp - 1.5) and clip.end == stamp
+    assert w.recording and clip.name in w.picture_hint.text()
+    w.exit_picture_fullscreen()
+    w.stop_recording()
+    w.settings.sync()
+    reopened = gui.MainWindow(tmp_path, gui.QSettings(w.settings.fileName(), gui.QSettings.Format.IniFormat))
+    try:
+        assert reopened.auto_clip_on_out.isChecked() and reopened.short_duration.value() == 1.5
+    finally:
+        reopened.close()
+    assert not errors
+
+
 def test_gui_marks_centered_clip_export_while_recording_and_reopen(window,tmp_path,monkeypatch):
     qt,w,errors=window
     connect_record(qt,w)

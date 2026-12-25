@@ -3,7 +3,7 @@ import threading
 import cv2
 import numpy as np
 import pytest
-from judo_replay.storage import FrameStore, HEADER, create_session_tracks, open_session_tracks
+from judo_replay.storage import FrameStore, HEADER, create_session_tracks, has_footage, open_session_tracks
 from judo_replay.playback import Transport
 from judo_replay.clips import range_clip
 from judo_replay.capture import CaptureWorker, CaptureSettings
@@ -16,6 +16,33 @@ def populated(tmp_path):
     for t in [.025,.085,.145,.205]:
         stores[1].append(b"second",t)
     return path,stores
+
+
+def test_footage_in_range_excludes_empty_tracks_and_camera_outages(tmp_path):
+    _, tracks = create_session_tracks(tmp_path, ["one", "two"])
+    try:
+        first, second = tracks
+        assert not has_footage(tracks, 0., 1.)
+        for t in (1., 2.):
+            first.append(b"frame", t)
+        first.mark_disconnect(0)
+        for t in (5., 6.):
+            first.append(b"frame", t)
+        assert not has_footage([first], 0., 1.)
+        assert has_footage([first], 0., 1.5)
+        assert not has_footage([first], 2., 5.)
+        assert has_footage([first], 3., 5.5)
+        for t in (3., 4.):
+            second.append(b"frame", t)
+        assert not has_footage(tracks, 0., 6.)
+        second.mark_disconnect(1)
+        for t in (5.5, 6.):
+            second.append(b"frame", t)
+        assert not has_footage(tracks, 0., 5.5)
+        assert has_footage(tracks, 0., 6.)
+    finally:
+        for track in tracks:
+            track.close()
 
 
 def test_clip_playback_respects_marks_speed_pause_and_angle_switches(tmp_path):

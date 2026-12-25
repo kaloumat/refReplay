@@ -1,7 +1,7 @@
-TATAMI REPLAY 0.20.1 - WINDOWS X64
+TATAMI REPLAY 0.21.0 - WINDOWS X64
 
 Extract the download ZIP, then run:
-TatamiReplay-0.20.1-Windows-x64-Setup.exe
+TatamiReplay-0.21.0-Windows-x64-Setup.exe
 
 Python and all required dependencies are included. Installation is offline,
 for the current user, with Start menu and optional desktop shortcuts.
@@ -24,6 +24,8 @@ fullscreen. Change the default keys in Settings > Keyboard shortcuts.
 FLV H.264 high quality is the default for new users. It tries hardware
 encoding first, then CPU encoding. Upgrades keep your saved recording format.
 
+Set Length and check Auto clip on Out to save a clip ending where you press O.
+Press Esc after typing a clip name to return to the replay controls.
 Double-click a ready clip in the Clips list to play it. Play all runs
 through the current session's ready clips in creation order.
 Turn on Loop to repeat a clip or the whole Play all sequence.

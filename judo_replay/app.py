@@ -6,7 +6,7 @@ import time
 import cv2
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QImage, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDialog,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
     QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QProgressBar, QPushButton, QSizePolicy, QSlider, QSpinBox, QSplitter,
     QVBoxLayout, QWidget)
@@ -21,7 +21,7 @@ from .playback import Transport
 from .settings import RecordingPreferences, SettingsDialog
 from .shortcuts import ACTIONS, load_keys
 from .space import estimate, remaining_text, size_text
-from .storage import create_session_tracks, open_session_tracks
+from .storage import create_session_tracks, has_footage, open_session_tracks
 from .video import ENCODERS, H264, prepare_recording
 
 RETRY_SECONDS = 2.
@@ -468,12 +468,13 @@ class MainWindow(QMainWindow):
         self.out_button = self.button("Set Out",self.set_out)
         row.addWidget(self.in_button)
         row.addWidget(self.out_button)
-        self.mark_label = QLabel("In —   Out —")
-        self.mark_label.setMinimumWidth(250)
+        self.mark_label = QLabel()
+        self.mark_label.setMinimumWidth(self.mark_label.fontMetrics().horizontalAdvance("Out 00:00:00.000") + 6)
+        self.mark_label.setStyleSheet("background: transparent;")
         row.addWidget(self.mark_label)
         row.addStretch()
         self.clip_name = QLineEdit()
-        self.clip_name.setPlaceholderText("Clip name (optional)")
+        self.clip_name.setPlaceholderText("Clip name")
         self.clip_name.setToolTip("Press Esc to keep the name and return to replay controls")
         leave_name = QShortcut(QKeySequence("Esc"), self.clip_name)
         leave_name.setContext(Qt.ShortcutContext.WidgetShortcut)
@@ -483,13 +484,27 @@ class MainWindow(QMainWindow):
         row.addWidget(self.clip_name)
         self.create_button = self.button("Create marked clip",self.create_marked)
         row.addWidget(self.create_button)
+        self.auto_clip_on_out = QCheckBox("Auto clip on Out")
+        self.auto_clip_on_out.setStyleSheet("""
+            QCheckBox { background: transparent; spacing: 6px; }
+            QCheckBox::indicator:unchecked { border: 1px solid #8fa4b6; border-radius: 3px; background: #101820; }
+            QCheckBox:checked { color: #61e0b4; }
+        """)
+        self.auto_clip_on_out.setToolTip("Save a clip of the chosen length ending at Out, replacing any In mark")
+        self.auto_clip_on_out.setChecked(self.settings.value("clips/autoOnOut", False, type=bool))
+        self.auto_clip_on_out.toggled.connect(lambda on: self.settings.setValue("clips/autoOnOut", on))
+        row.addWidget(self.auto_clip_on_out)
         row.addWidget(QLabel("Length"))
         self.short_duration = QDoubleSpinBox()
         self.short_duration.setRange(.2,600)
         self.short_duration.setDecimals(1)
-        self.short_duration.setValue(10)
+        length = self.settings.value("clips/lengthSeconds", 10., type=float)
+        if not self.short_duration.minimum() <= length <= self.short_duration.maximum():
+            length = 10.
+        self.short_duration.setValue(length)
+        self.short_duration.valueChanged.connect(lambda value: self.settings.setValue("clips/lengthSeconds", value))
         self.short_duration.setSuffix(" s")
-        self.short_duration.setToolTip("Total centered clip length: half before and half after the replay point")
+        self.short_duration.setToolTip("Auto clip ends at Out. Centered clip puts half the length on each side.")
         row.addWidget(self.short_duration)
         self.center_button = self.button("Centered clip",self.create_centered)
         row.addWidget(self.center_button)
@@ -964,7 +979,8 @@ class MainWindow(QMainWindow):
         self.cancel_button.setEnabled(exporting and not self.export_job.cancel.is_set() if exporting else False)
         for w in (self.export_angles,self.export_format,self.export_fps):
             w.setEnabled(not exporting and bool(self.stores) and not busy)
-        self.mark_label.setText(f"In {clock(self.mark_in) if self.mark_in is not None else '—'}   Out {clock(self.mark_out) if self.mark_out is not None else '—'}")
+        self.mark_label.setText(f"In    {clock(self.mark_in) if self.mark_in is not None else '—'}\n"
+                                f"Out {clock(self.mark_out) if self.mark_out is not None else '—'}")
 
     def scan(self):
         if self.workers or self.scan_job is not None:
@@ -1292,10 +1308,24 @@ class MainWindow(QMainWindow):
             self.update_enabled()
 
     def set_out(self):
-        if self.store is not None and len(self.store):
-            self.transport.tick(time.monotonic())
-            self.mark_out = self.transport.position
-            self.update_enabled()
+        if not self.out_button.isEnabled() or self.store is None or not len(self.store):
+            return
+        self.tick_review()
+        self.mark_out = self.transport.position
+        if self.auto_clip_on_out.isChecked():
+            start = self.mark_out - self.short_duration.value()
+            if has_footage([self.store], start, self.mark_out):
+                self.mark_in = start
+                self.create_marked()
+                return
+            self.mark_in = None
+            self.clip_message("No footage before Out on this angle")
+        self.update_enabled()
+
+    def clip_message(self, message):
+        self.statusBar().showMessage(message)
+        if self._fullscreen_page is not None:
+            self.show_picture_hint(message)
 
     def selected_clip(self):
         index = self.clip_list.currentRow()
@@ -1305,7 +1335,8 @@ class MainWindow(QMainWindow):
         if self.book is None or self.store is None or not len(self.store):
             return
         try:
-            self.transport.tick(time.monotonic())
+            if centered:
+                self.tick_review()
             bounds = (self.store.timestamp(0),self.store.timestamp(len(self.store)-1))
             name = self.clip_name.text().strip() or f"Clip {len(self.book.clips)+1:03d}"
             angle = self.angles.currentIndex()
@@ -1316,10 +1347,13 @@ class MainWindow(QMainWindow):
                     raise ValueError("Set both In and Out first.")
                 clip = range_clip(name,self.mark_in,self.mark_out,angle,bounds)
             self.book.add(clip)
+            if not centered:
+                self.mark_in, self.mark_out = clip.start, clip.end
             self.refresh_clips(select_id=clip.id)
             self.clip_name.clear()
             self.review_view.setFocus()
-            self.statusBar().showMessage(f"Created {clip.name}: {clip.status(self.stores,self.recording)}. "+clip.note)
+            self.clip_message(f"Created {clip.name} · {clip.status(self.stores,self.recording)}"
+                              + (f" · {clip.note}" if clip.note else ""))
         except Exception as exc:
             self.report(str(exc))
         self.update_enabled()

@@ -30,6 +30,28 @@ def in_camera_gap(times, gaps, index, stamp):
             and (right == len(times) or stamp < times[right]))
 
 
+def has_footage(tracks, start, end):
+    """Whether all requested tracks recorded a common part of this time range."""
+    if not tracks:
+        return False
+    for track in tracks:
+        if not len(track):
+            return False
+        start = max(start, track.timestamp(0))
+        end = min(end, track.timestamp(-1))
+    # Jump over camera outages without copying or scanning the frame index.
+    while start < end:
+        for track in tracks:
+            if track.gaps:
+                following = track.index_at(start) + 1
+                if following in track.gaps:
+                    start = track.timestamp(following)
+                    break
+        else:
+            return True
+    return False
+
+
 class IndexedTrack:
     avc_config = None
     camera_name = ""
