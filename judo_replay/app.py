@@ -244,7 +244,7 @@ class MainWindow(QMainWindow):
         self._clip_states = ()
         self._next_clip_update = 0.
         self._fullscreen_page = None
-        self.mark_in = self.mark_out = None
+        self._reset_marks()
         self._build()
         self._keys()
         self.timer = QTimer(self)
@@ -490,7 +490,7 @@ class MainWindow(QMainWindow):
             QCheckBox::indicator:unchecked { border: 1px solid #8fa4b6; border-radius: 3px; background: #101820; }
             QCheckBox:checked { color: #61e0b4; }
         """)
-        self.auto_clip_on_out.setToolTip("Save a clip of the chosen length ending at Out, replacing any In mark")
+        self.auto_clip_on_out.setToolTip("Set Out saves from Set In, or uses Length if you haven't set In")
         self.auto_clip_on_out.setChecked(self.settings.value("clips/autoOnOut", False, type=bool))
         self.auto_clip_on_out.toggled.connect(lambda on: self.settings.setValue("clips/autoOnOut", on))
         row.addWidget(self.auto_clip_on_out)
@@ -504,7 +504,7 @@ class MainWindow(QMainWindow):
         self.short_duration.setValue(length)
         self.short_duration.valueChanged.connect(lambda value: self.settings.setValue("clips/lengthSeconds", value))
         self.short_duration.setSuffix(" s")
-        self.short_duration.setToolTip("Auto clip ends at Out. Centered clip puts half the length on each side.")
+        self.short_duration.setToolTip("Length for Auto clip without an In mark and for Centered clip")
         row.addWidget(self.short_duration)
         self.center_button = self.button("Centered clip",self.create_centered)
         row.addWidget(self.center_button)
@@ -1091,7 +1091,7 @@ class MainWindow(QMainWindow):
         self.loop_button.setChecked(False)
         self._active_clip = None
         self.transport.speed = self.speed.currentData()
-        self.mark_in = self.mark_out = None
+        self._reset_marks()
         self._last_review = [-1, -1]
         if errors:
             self.report("Could not close all tracks: "+"; ".join(errors))
@@ -1301,10 +1301,17 @@ class MainWindow(QMainWindow):
         if self.transport.playing:
             self.transport.play(time.monotonic())
 
+    def _reset_marks(self, clip=None):
+        # Playback shows saved bounds, but only Set In starts a new automatic range.
+        self.mark_in = clip.start if clip else None
+        self.mark_out = clip.end if clip else None
+        self._explicit_in = False
+
     def set_in(self):
-        if self.store is not None and len(self.store):
-            self.transport.tick(time.monotonic())
+        if self.in_button.isEnabled() and self.store is not None and len(self.store):
+            self.tick_review()
             self.mark_in = self.transport.position
+            self._explicit_in = True
             self.update_enabled()
 
     def set_out(self):
@@ -1313,13 +1320,17 @@ class MainWindow(QMainWindow):
         self.tick_review()
         self.mark_out = self.transport.position
         if self.auto_clip_on_out.isChecked():
-            start = self.mark_out - self.short_duration.value()
-            if has_footage([self.store], start, self.mark_out):
+            start = self.mark_in if self._explicit_in else self.mark_out - self.short_duration.value()
+            if start >= self.mark_out:
+                self.clip_message("Out must be after In")
+            elif not has_footage([self.store], start, self.mark_out):
+                if not self._explicit_in:
+                    self.mark_in = None
+                self.clip_message("No footage before Out on this angle")
+            else:
                 self.mark_in = start
                 self.create_marked()
                 return
-            self.mark_in = None
-            self.clip_message("No footage before Out on this angle")
         self.update_enabled()
 
     def clip_message(self, message):
@@ -1347,8 +1358,7 @@ class MainWindow(QMainWindow):
                     raise ValueError("Set both In and Out first.")
                 clip = range_clip(name,self.mark_in,self.mark_out,angle,bounds)
             self.book.add(clip)
-            if not centered:
-                self.mark_in, self.mark_out = clip.start, clip.end
+            self._reset_marks()
             self.refresh_clips(select_id=clip.id)
             self.clip_name.clear()
             self.review_view.setFocus()
@@ -1413,7 +1423,7 @@ class MainWindow(QMainWindow):
         clip = self.selected_clip()
         if clip is not None:
             self.select_angle(clip.angle)
-            self.mark_in,self.mark_out = clip.start,clip.end
+            self._reset_marks(clip)
             self.transport.seek_time(clip.start)
             self.tick_review()
 
@@ -1592,7 +1602,7 @@ class MainWindow(QMainWindow):
         if clip is not self._active_clip:
             self._active_clip = clip
             if clip:
-                self.mark_in, self.mark_out = clip.start, clip.end
+                self._reset_marks(clip)
                 self.clip_list.select_clip(clip)
         self.clip_list.set_states(self._clip_states, clip, self.transport.playing)
         count = len(self.store)

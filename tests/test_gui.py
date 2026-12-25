@@ -59,7 +59,7 @@ def attach_footage(w, tmp_path, *timestamps):
     w.tick()
 
 
-def test_auto_clip_on_out_uses_length_name_and_current_angle(window, tmp_path):
+def test_auto_clip_on_out_prefers_set_in_then_uses_length(window, tmp_path):
     from PySide6.QtCore import Qt
 
     qt, w, errors = window
@@ -80,19 +80,70 @@ def test_auto_clip_on_out_uses_length_name_and_current_angle(window, tmp_path):
     QTest.keyClick(w.clip_name, Qt.Key.Key_Escape)
     QTest.keyClick(w.review_view, Qt.Key.Key_O)
     clip, = w.book.clips
-    assert (clip.name, clip.angle, clip.start, clip.end) == ("Ippon", 1, 5.5, 8.)
+    assert (clip.name, clip.angle, clip.start, clip.end) == ("Ippon", 1, 1., 8.)
     assert w.selected_clip() == clip and not w.clip_name.text()
-    assert (w.mark_in, w.mark_out) == (5.5, 8.)
+    assert w.mark_in is w.mark_out is None and not w.create_button.isEnabled()
+    w.out_button.click()
+    assert (w.selected_clip().start, w.selected_clip().end) == (5.5, 8.)
+    assert w.mark_in is w.mark_out is None
     w.seek(1)
     w.out_button.click()
     early = w.selected_clip()
     assert (early.start, early.end) == (.1, 1.) and early.requested_start == -1.5
-    assert w.mark_in == early.start and "Trimmed" in early.note
+    assert w.mark_in is w.mark_out is None and "Trimmed" in early.note
     w.seek(0)
     w.clip_name.setText("Keep this")
     w.out_button.click()
-    assert len(ClipBook.load(w.session_path).clips) == 2 and w.clip_name.text() == "Keep this"
+    assert len(ClipBook.load(w.session_path).clips) == 3 and w.clip_name.text() == "Keep this"
     assert not errors
+
+
+def test_marked_clip_clears_marks_only_after_save(window, tmp_path, monkeypatch):
+    qt, w, errors = window
+    attach_footage(w, tmp_path, [0., 1., 2., 4.])
+    w.in_button.click()
+    w.seek(2)
+    w.out_button.click()
+    assert (w.mark_in, w.mark_out) == (0., 2.) and not w.book.clips
+    w.clip_name.setText("Hold")
+    with monkeypatch.context() as patch:
+        def fail_save(clip):
+            raise OSError("Disk full")
+        patch.setattr(w.book, "add", fail_save)
+        w.create_button.click()
+    assert errors == ["Disk full"] and w.clip_name.text() == "Hold"
+    assert (w.mark_in, w.mark_out) == (0., 2.) and w.create_button.isEnabled()
+    w.create_button.click()
+    assert w.selected_clip().name == "Hold" and w.mark_in is w.mark_out is None
+    assert not w.create_button.isEnabled() and w.mark_label.text().count("—") == 2
+    w.in_button.click()
+    w.seek(3)
+    w.out_button.click()
+    w.center_button.click()
+    assert len(w.book.clips) == 2 and w.mark_in is w.mark_out is None
+
+
+def test_auto_out_keeps_invalid_in_for_retry_and_ignores_replayed_marks(window, tmp_path):
+    qt, w, errors = window
+    attach_footage(w, tmp_path, [0., 2., 3., 6., 10.])
+    w.auto_clip_on_out.click()
+    w.short_duration.setValue(2.)
+    w.seek(2)
+    w.in_button.click()
+    w.clip_name.setText("Throw")
+    w.seek(1)
+    w.out_button.click()
+    assert not w.book.clips and w.mark_in == 3. and w.clip_name.text() == "Throw"
+    w.seek(3)
+    w.out_button.click()
+    clip, = w.book.clips
+    assert (clip.start, clip.end) == (3., 6.) and w.mark_in is w.mark_out is None
+    w.play_clip_button.click()
+    assert (w.mark_in, w.mark_out) == (3., 6.)
+    w.seek(4)
+    w.out_button.click()
+    assert (w.selected_clip().start, w.selected_clip().end) == (8., 10.)
+    assert w.mark_in is w.mark_out is None and not errors
 
 
 def test_auto_out_in_fullscreen_keeps_recording_and_remembers_length(window, tmp_path):
@@ -129,7 +180,8 @@ def test_gui_marks_centered_clip_export_while_recording_and_reopen(window,tmp_pa
     w.clip_name.setText('Throw')
     w.create_marked()
     assert len(w.book.clips)==1 and w.book.clips[0].name=='Throw'
-    assert w.mark_out>w.mark_in
+    assert w.mark_in is w.mark_out is None
+    assert w.selected_clip().end > w.selected_clip().start
     position=w.transport.position
     w.select_angle(1)
     assert w.transport.position==position and not w.transport.live

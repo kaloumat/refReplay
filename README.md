@@ -1,4 +1,4 @@
-# Tatami Replay 0.22.1
+# Tatami Replay 0.23.0
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -297,16 +297,20 @@ fullscreen applies to the main replay picture. No second application window open
 Out must be later than In. Marks use the shared session clock, so you can inspect
 another angle while setting them. Creation intersects the range with the chosen
 angle's currently recorded footage and explicitly notes any boundary trimming.
+Saving a clip clears In and Out, including for automatic and centered clips.
+If saving fails, the name and marks stay available for another attempt.
 The new clip appears in **Clips**. Tatami Replay saves its name and range in
 `clips.json` inside the session. Reopen the session to see the clips again.
 
-### Save the last few seconds with Set Out
+### Save automatically with Set Out
 
-Check **Auto clip on Out** and set **Length**. Each press of **Set Out**
-(default key **O**) immediately saves the preceding seconds on the selected
-angle. For example, with a 10-second length, pressing **O** at 01:20 saves
-01:10–01:20. The current replay position sets Out, even when you're reviewing
-earlier footage or using a delay. Any previous In mark is replaced.
+Check **Auto clip on Out** to save immediately when you press **Set Out**
+(default key **O**). Out uses the current replay position, including any delay.
+
+- Press **I** at 01:03 and **O** at 01:20 to save the full 17 seconds.
+- Press **O** without setting In to save the preceding **Length**. With a
+  10-second length, **O** at 01:20 saves 01:10–01:20. Playing or reviewing
+  an existing clip doesn't count as setting In.
 
 You can type a name, press **Esc**, then press **O**. Near the start of a
 recording, the clip is shortened to the available footage. If no earlier
