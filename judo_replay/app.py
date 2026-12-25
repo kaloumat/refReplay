@@ -511,9 +511,10 @@ class MainWindow(QMainWindow):
         cp.addLayout(row)
         clips_row = QHBoxLayout()
         cp.addLayout(clips_row)
-        self.clip_list = ClipList()
+        self.clip_list = ClipList(self.clip_angle_options)
         self.clip_list.currentCellChanged.connect(self.clip_selected)
         self.clip_list.cellActivated.connect(lambda *_: self.play_clip_button.click())
+        self.clip_list.angleRequested.connect(self.play_clip_angle)
         clips_row.addWidget(self.clip_list, 1)
         sidebar = QVBoxLayout()
         sidebar.setSpacing(5)
@@ -1409,12 +1410,32 @@ class MainWindow(QMainWindow):
         if clip is not None and self.play_clip_button.isEnabled():
             self._play_clips([clip])
 
+    def clip_angle_options(self, row):
+        if len(self.stores) != 2 or self.book is None or not 0 <= row < len(self.book.clips):
+            return ()
+        clip = self.book.clips[row]
+        ready = clip.status(self.stores, self.recording) == "Ready"
+        return [(self.angle_name(i), ready and has_footage([store], clip.start, clip.end))
+                for i, store in enumerate(self.stores)]
+
+    def play_clip_angle(self, row, angle):
+        options = self.clip_angle_options(row)
+        if not self.clip_list.isEnabled() or not 0 <= angle < len(options) or not options[angle][1]:
+            return
+        self.split_button.setChecked(False)
+        self.layout_views()
+        self._play_clips([self.book.clips[row]], angle)
+
     def play_all_clips(self):
         if self.book and self.play_all_button.isEnabled():
             self._play_clips(self.book.clips)
 
-    def _play_clips(self, clips):
-        self.transport.play_clips(clips, time.monotonic(), self.recording)
+    def _play_clips(self, clips, angle=None):
+        now = time.monotonic()
+        self.transport.play_clips(clips, now, self.recording)
+        if angle is not None:
+            # Keep the original clip in the queue for looping, deletion and export.
+            self.transport.switch_store(self.stores[angle], now)
         self._active_clip = None
         self.tick_review()
         self.review_view.setFocus()
@@ -1528,10 +1549,12 @@ class MainWindow(QMainWindow):
                     self._start_session(job.result)
         self.update_storage()
         self.tick_review()
-        # Only waiting clips need to be rechecked as the live tracks grow.
-        if self.recording and "Waiting" in self._clip_states and time.monotonic() >= self._next_clip_update:
+        # A second camera can start delivering footage after the original is ready.
+        if self.recording and time.monotonic() >= self._next_clip_update:
             self._next_clip_update = time.monotonic() + .1
-            self.refresh_clips()
+            if "Waiting" in self._clip_states:
+                self.refresh_clips()
+            self.clip_list.refresh_angles()
         if self.export_job is not None:
             job = self.export_job
             self.progress.setValue(job.progress)

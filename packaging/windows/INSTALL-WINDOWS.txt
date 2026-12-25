@@ -1,7 +1,7 @@
-TATAMI REPLAY 0.23.0 - WINDOWS X64
+TATAMI REPLAY 0.24.0 - WINDOWS X64
 
 Extract the download ZIP, then run:
-TatamiReplay-0.23.0-Windows-x64-Setup.exe
+TatamiReplay-0.24.0-Windows-x64-Setup.exe
 
 Python and all required dependencies are included. Installation is offline,
 for the current user, with Start menu and optional desktop shortcuts.
@@ -28,8 +28,9 @@ With Auto clip on Out checked, press I then O to save a marked clip.
 Press O alone to save the preceding duration set in Length. Saving a clip
 clears both marks in automatic and manual modes.
 Press Esc after typing a clip name to return to the replay controls.
-Double-click a ready clip in the Clips list to play it. Play all runs
-through the current session's ready clips in creation order.
+Double-click a ready clip to play it from its saved camera. In two-camera
+sessions, hover over a clip and click 1 or 2 in the Camera column to play
+that angle. Play all runs through ready clips in creation order.
 Turn on Loop to repeat a clip or the whole Play all sequence.
 
 The package is unsigned.

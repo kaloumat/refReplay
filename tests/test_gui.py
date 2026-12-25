@@ -44,12 +44,12 @@ def connect_record(qt,w):
     wait_for(lambda:len(w.stores)==2 and all(len(s)>=14 for s in w.stores),qt)
 
 
-def attach_footage(w, tmp_path, *timestamps):
+def attach_footage(w, tmp_path, *timestamps, camera_names=None):
     import numpy as np
     from judo_replay.capture import JPEG
     from judo_replay.storage import create_session_tracks
 
-    folder, tracks = create_session_tracks(tmp_path, list(range(len(timestamps))))
+    folder, tracks = create_session_tracks(tmp_path, list(range(len(timestamps))), camera_names=camera_names)
     for angle, (track, times) in enumerate(zip(tracks, timestamps)):
         for i, t in enumerate(times):
             image = np.full((60, 120, 3), 20 + 100 * angle + i, np.uint8)
@@ -264,6 +264,7 @@ def test_created_clip_list_plays_by_button_double_click_and_enter(window, tmp_pa
     pos = table.visualItemRect(table.item(2, table.NAME)).center()
     QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=pos)
     QTest.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+    QTest.mouseRelease(table.viewport(), Qt.MouseButton.LeftButton, pos=pos)
     assert w.transport.clip == book.clips[2] and w.transport.position == .6
     table.selectRow(3)
     QTest.keyClick(table, Qt.Key.Key_Return)
@@ -285,6 +286,92 @@ def test_created_clip_list_plays_by_button_double_click_and_enter(window, tmp_pa
     assert table.rowCount() == 3 and w.selected_clip() == book.clips[3]
     w.review_clip()
     assert w.transport.position == 1. and not w.transport.playing and not errors
+
+
+def test_clip_camera_buttons_play_hovered_row_without_changing_saved_angle(window, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from PySide6.QtCore import Qt
+    from judo_replay.clips import range_clip
+
+    qt, w, errors = window
+    w.resize(1100, 860)
+    attach_footage(w, tmp_path, range(7), range(7), camera_names=["Left side", "Right side"])
+    w.book.add(range_clip("First", 0., 1., 0, (0., 6.)))
+    clip = range_clip("Counter", 2., 4., 1, (0., 6.))
+    w.book.add(clip)
+    w._attach(w.session_path, *gui.load_bundle(w.session_path))
+    w.split_button.click()
+    table = w.clip_list
+    now = 100.
+    monkeypatch.setattr(gui, "time", SimpleNamespace(monotonic=lambda: now))
+    qt.processEvents()
+    QTest.mouseMove(w.play_clip_button)
+    QTest.mouseMove(table.viewport(), table.visualItemRect(table.item(1, table.NAME)).center())
+    qt.processEvents()
+    assert table.currentRow() == 0 and table.picker.isVisible()
+    assert table.picker.geometry() == table.visualItemRect(table.item(1, table.CAMERA))
+    assert table.horizontalScrollBar().maximum() == 0
+    left, right = table.angle_buttons
+    assert "Left side" in left.toolTip() and "Right side" in right.toolTip()
+    QTest.mouseMove(left)
+    QTest.mouseClick(left, Qt.MouseButton.LeftButton)
+    assert w.transport.clip == w.selected_clip() == clip and w.transport.position == 2.
+    assert w.angles.currentIndex() == 0 and not w.split_button.isChecked()
+    assert w.review_views[0].isVisible() and not w.review_views[1].isVisible()
+    assert w.export_angles.currentData() == [1] and ClipBook.load(w.session_path).clips[1] == clip
+    w.loop_button.click()
+    now += 3
+    w.tick()
+    assert w.transport.position == 2. and w.store is w.stores[0] and w.transport.playing
+    w.loop_button.click()
+    w.speed.setCurrentIndex(w.speed.findData(-1.))
+    QTest.mouseClick(right, Qt.MouseButton.LeftButton)
+    assert w.store is w.stores[1] and w.transport.position == 4.
+    now += 3
+    w.tick()
+    assert not w.transport.playing and w.transport.position == 2.
+    QTest.mouseMove(w.play_clip_button)
+    assert not table.picker.isVisible() and "Right side" in table.item(1, table.CAMERA).text()
+    assert not errors
+
+
+def test_clip_camera_buttons_follow_scroll_focus_and_camera_gaps(window, tmp_path):
+    from PySide6.QtCore import Qt
+    from judo_replay.clips import range_clip
+
+    qt, w, errors = window
+    attach_footage(w, tmp_path, range(8), [1., 2., 5., 6.])
+    w.stores[1].gaps = frozenset({2})
+    for i in range(6):
+        w.book.add(range_clip(f"Throw {i}", i, i+1, 0, (0., 7.)))
+    w.refresh_clips()
+    table = w.clip_list
+    w.activateWindow()
+    qt.processEvents()
+    QTest.mouseMove(w.play_clip_button)
+    table.setFocus()
+    QTest.keyClick(table, Qt.Key.Key_Down)
+    assert table.picker.isVisible() and all(b.isEnabled() for b in table.angle_buttons)
+    QTest.keyClick(table, Qt.Key.Key_Down)
+    left, right = table.angle_buttons
+    assert left.isEnabled() and not right.isEnabled() and "Unavailable" in right.toolTip()
+    right.click()
+    assert not w.transport.playing
+    w.review_view.setFocus()
+    QTest.mouseMove(table.viewport(), table.visualItemRect(table.item(2, table.NAME)).center())
+    table.verticalScrollBar().setValue(table.verticalScrollBar().maximum())
+    qt.processEvents()
+    assert table.picker.geometry() == table.visualItemRect(table.item(5, table.CAMERA))
+    assert right.isVisible() and right.isEnabled()
+    QTest.mouseClick(right, Qt.MouseButton.LeftButton)
+    assert w.transport.clip == w.book.clips[5] and w.angles.currentIndex() == 1
+    w.delete_button.click()
+    assert w.transport.clip is None and not w.transport.playing
+    attach_footage(w, tmp_path, range(3))
+    w.book.add(range_clip("Solo", 0., 2., 0, (0., 2.)))
+    w.refresh_clips()
+    table.setFocus()
+    assert not table.picker.isVisible() and w.play_clip_button.isEnabled() and not errors
 
 
 def test_clip_loop_button_in_normal_and_fullscreen_playback(window, monkeypatch):
@@ -338,10 +425,14 @@ def test_clip_list_becomes_playable_while_both_cameras_keep_recording(window):
     w.create_centered()
     status = w.clip_list.item(0, w.clip_list.STATUS)
     assert status.text() == "Waiting" and not w.play_clip_button.isEnabled()
+    w.clip_list.setFocus()
+    assert w.clip_list.picker.isVisible() and not any(b.isEnabled() for b in w.clip_list.angle_buttons)
     wait_for(lambda: status.text() == "Ready", qt)
     clip = w.selected_clip()
     before = [len(store) for store in w.stores]
-    w.play_clip_button.click()
+    assert all(b.isEnabled() for b in w.clip_list.angle_buttons)
+    w.clip_list.angle_buttons[1].click()
+    assert w.angles.currentIndex() == 1 and w.transport.clip == clip
     wait_for(lambda: not w.transport.playing, qt)
     assert w.transport.position == clip.end and not w.transport.live
     assert w.recording and all(len(store) > n for store, n in zip(w.stores, before))

@@ -1,14 +1,15 @@
 """A scrollable list of the current session's saved ranges."""
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QLabel, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout)
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QCursor
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView,
+                               QLabel, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 
 class ClipList(QTableWidget):
     NAME, CAMERA, START, LENGTH, STATUS = range(5)
+    angleRequested = Signal(int, int)
 
-    def __init__(self):
+    def __init__(self, angle_options):
         super().__init__(0, 5)
         self.setAccessibleName("Created clips")
         self.setHorizontalHeaderLabels(["Clips", "Camera", "In", "Length", "Status"])
@@ -45,11 +46,88 @@ class ClipList(QTableWidget):
         self._states = ()
         self._active = None
 
+        # Share one pair of buttons across the entire list, even for long sessions.
+        self._angle_options = angle_options
+        self._angle_row = -1
+        self.picker = QFrame(self.viewport())
+        self.picker.hide()
+        self.picker.setStyleSheet("""
+            QFrame { background: #21564e; border: 0; }
+            QPushButton { color: #f3fbff; font-weight: 600; background: #193748;
+                          padding: 1px 3px; border: 1px solid #6f9fa9; border-radius: 4px; }
+            QPushButton:hover, QPushButton:pressed { background: #166951; border-color: #72ebc6; }
+            QPushButton:disabled { background: #19242e; color: #788e9d; border-color: #3b5265; }
+        """)
+        layout = QHBoxLayout(self.picker)
+        layout.setContentsMargins(5, 2, 6, 2)
+        layout.setSpacing(5)
+        self.angle_buttons = []
+        for angle in range(2):
+            button = QPushButton(f"▶  {angle + 1}")
+            button.setFixedHeight(24)
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.clicked.connect(lambda checked=False, i=angle: self.angleRequested.emit(self._angle_row, i))
+            layout.addWidget(button, 1)
+            self.angle_buttons.append(button)
+        self.setMouseTracking(True)
+        self.cellEntered.connect(self._show_angles)
+        self.viewportEntered.connect(lambda: self._show_angles(-1))
+        self.currentCellChanged.connect(self._focused_row)
+        header.sectionResized.connect(self._position_picker)
+        self.verticalScrollBar().valueChanged.connect(self._track_pointer)
+
+    def _focused_row(self):
+        if self.hasFocus():
+            self._show_angles(self.currentRow())
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        # A click on a button focuses the table before the button is released.
+        # Keep the picker on the hovered clip even if a different row is selected.
+        if event.reason() != Qt.FocusReason.MouseFocusReason:
+            self._focused_row()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self._track_pointer()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self._show_angles(self.currentRow() if self.hasFocus() else -1)
+
+    def _track_pointer(self):
+        if self.viewport().underMouse():
+            point = self.viewport().mapFromGlobal(QCursor.pos())
+            self._show_angles(self.rowAt(point.y()))
+        else:
+            self._show_angles(self.currentRow() if self.hasFocus() else -1)
+
+    def _position_picker(self):
+        if self._angle_row >= 0:
+            self.picker.setGeometry(self.visualRect(self.model().index(self._angle_row, self.CAMERA)))
+
+    def _show_angles(self, row):
+        self._angle_row = row
+        self.refresh_angles()
+
+    def refresh_angles(self):
+        options = self._angle_options(self._angle_row) if self._angle_row >= 0 else ()
+        if not options:
+            self.picker.hide()
+            return
+        for button, (name, available) in zip(self.angle_buttons, options):
+            button.setToolTip(name if available else f"{name} · Unavailable for this clip")
+            button.setAccessibleName(f"Play clip from {name}")
+            button.setEnabled(available)
+        self._position_picker()
+        self.picker.show()
+
     def populate(self, clips, camera_name, clock, select_id=None):
         previous = self.currentRow()
         if select_id is None and previous >= 0:
             select_id = self.item(previous, self.NAME).data(Qt.ItemDataRole.UserRole)
         self.blockSignals(True)
+        self._show_angles(-1)
         self.clearContents()
         self.setRowCount(len(clips))
         self.horizontalHeaderItem(self.NAME).setText(f"Clips ({len(clips)})")
@@ -70,6 +148,7 @@ class ClipList(QTableWidget):
             row = self._rows.get(select_id, max(0, min(previous, len(clips)-1)))
             self.setCurrentCell(row, self.NAME)
         self.blockSignals(False)
+        self._track_pointer()
 
     def select_clip(self, clip):
         row = self._rows[clip.id]
@@ -81,6 +160,7 @@ class ClipList(QTableWidget):
         if states == self._states and active == self._active:
             return
         self._states, self._active = states, active
+        self.refresh_angles()
         active_row = self._rows.get(clip.id) if clip else None
         for row, state in enumerate(states):
             if row == active_row:
