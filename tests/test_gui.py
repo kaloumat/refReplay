@@ -358,6 +358,8 @@ def test_duplicate_inputs_rejected_and_invalid_marks(window):
 
 
 def test_typing_clip_name_does_not_trigger_replay_shortcuts(window):
+    from PySide6.QtCore import Qt
+
     qt,w,errors=window
     w.activateWindow()
     w.clip_name.setFocus()
@@ -365,6 +367,13 @@ def test_typing_clip_name_does_not_trigger_replay_shortcuts(window):
     QTest.keyClicks(w.clip_name,'CLIP I O 1 2')
     assert w.clip_name.text()=='CLIP I O 1 2'
     assert w.mark_in is None and w.mark_out is None
+    QTest.keyClick(w.clip_name, Qt.Key.Key_Escape)
+    assert w.review_view.hasFocus() and w.clip_name.text() == 'CLIP I O 1 2'
+    assert w._shortcuts["markOut"].isEnabled()
+    QTest.keyClick(w.review_view, Qt.Key.Key_F11)
+    assert w.isFullScreen()
+    QTest.keyClick(w.review_view, Qt.Key.Key_Escape)
+    assert not w.isFullScreen() and w.clip_name.text() == 'CLIP I O 1 2'
     assert not errors
 
 

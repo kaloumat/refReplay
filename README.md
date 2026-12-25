@@ -1,4 +1,4 @@
-# Tatami Replay 0.20.0
+# Tatami Replay 0.20.1
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -291,7 +291,8 @@ fullscreen applies to the main replay picture. No second application window open
 
 1. Seek to the beginning of the action and choose **Set In** (key **I**).
 2. Seek to its end and choose **Set Out** (key **O**).
-3. Optionally type a clip name, then choose **Create marked clip**.
+3. Optionally type a clip name, then choose **Create marked clip**. Press
+   **Esc** in the name field to keep the text and resume using replay shortcuts.
 
 Out must be later than In. Marks use the shared session clock, so you can inspect
 another angle while setting them. Creation intersects the range with the chosen
@@ -409,7 +410,7 @@ Start / stop recording has no shortcut until you assign one.
 | F11 / double-click replay picture | Enter or leave fullscreen replay |
 | H / right-click picture | Hide or show fullscreen controls |
 | Z | Cycle fullscreen zoom (2×, 4×, 1×), drag to pan |
-| Esc | Leave fullscreen and return to the controls |
+| Esc | Leave the clip name field with the text intact, or exit fullscreen |
 
 ## Session storage and recovery
 
