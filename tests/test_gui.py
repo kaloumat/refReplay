@@ -200,6 +200,7 @@ def test_created_clip_list_plays_by_button_double_click_and_enter(window, tmp_pa
     assert table.item(1, table.STATUS).text() == "Unavailable"
     table.selectRow(1)
     assert not w.play_clip_button.isEnabled() and not w.export_button.isEnabled()
+    assert not w.play_both_button.isEnabled()
     table.selectRow(0)
     w.play_clip_button.click()
     assert w.transport.playing and w.transport.position == .2
@@ -233,6 +234,63 @@ def test_created_clip_list_plays_by_button_double_click_and_enter(window, tmp_pa
     assert table.rowCount() == 3 and w.selected_clip() == book.clips[3]
     w.review_clip()
     assert w.transport.position == 1. and not w.transport.playing and not errors
+
+
+def test_play_both_angles_from_reopened_clip_list(window, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    qt, w, errors = window
+    attach_footage(w, tmp_path, [0., 1., 1.5, 2.1, 3.2], [.1, 1., 2., 3.])
+    w.auto_clip_on_out.click()
+    w.short_duration.setValue(2.)
+    w.select_angle(1)
+    w.seek(3)
+    w.out_button.click()
+    clip = w.selected_clip()
+    w._attach(w.session_path, *gui.load_bundle(w.session_path))
+    assert w.angles.currentIndex() == 0 and not w.split_button.isChecked()
+    assert w.play_both_button.isVisible() and w.play_both_button.isEnabled()
+    now = 100.
+    monkeypatch.setattr(gui, "time", SimpleNamespace(monotonic=lambda: now))
+    w.play_both_button.click()
+    qt.processEvents()
+    assert w.split_button.isChecked() and w.angles.currentIndex() == 1
+    assert all(v.isVisible() and v._original is not None for v in w.review_views)
+    assert w.transport.clip == clip and w.transport.position == clip.start
+    assert w._last_review == [1, 1] and (w.mark_in, w.mark_out) == (1., 3.)
+    now += 1
+    w.tick()
+    assert w.transport.position == 2. and w._last_review == [3, 2]
+    w.loop_button.click()
+    now += 1
+    w.tick()
+    assert w.transport.playing and w._last_review == [1, 1]
+    w.loop_button.click()
+    now += 2
+    w.tick()
+    assert not w.transport.playing and w.transport.position == clip.end
+    assert w._last_review == [4, 3] and w.book.clips == [clip] and not errors
+
+
+def test_play_both_angles_requires_overlapping_footage_for_selection(window, tmp_path):
+    qt, w, errors = window
+    w.auto_clip_on_out.click()
+    w.short_duration.setValue(2.)
+    for timestamps in (([0., 2.],), ([0., 2.], []), ([0., 2., 4.], [2.5, 4.])):
+        attach_footage(w, tmp_path, *timestamps)
+        w.seek(1)
+        w.out_button.click()
+        assert w.play_clip_button.isEnabled() and not w.play_both_button.isEnabled()
+        assert w.play_both_button.isVisible() == (len(timestamps) == 2)
+    w.seek(2)
+    w.out_button.click()
+    assert w.play_both_button.isEnabled()
+    w.clip_list.selectRow(0)
+    assert not w.play_both_button.isEnabled()
+    w.clip_list.selectRow(1)
+    w.play_both_button.click()
+    assert w.transport.clip == w.book.clips[1] and w.split_button.isChecked()
+    assert not errors
 
 
 def test_clip_loop_button_in_normal_and_fullscreen_playback(window, monkeypatch):
@@ -286,10 +344,13 @@ def test_clip_list_becomes_playable_while_both_cameras_keep_recording(window):
     w.create_centered()
     status = w.clip_list.item(0, w.clip_list.STATUS)
     assert status.text() == "Waiting" and not w.play_clip_button.isEnabled()
+    assert not w.play_both_button.isEnabled()
     wait_for(lambda: status.text() == "Ready", qt)
     clip = w.selected_clip()
     before = [len(store) for store in w.stores]
-    w.play_clip_button.click()
+    assert w.play_both_button.isEnabled()
+    w.play_both_button.click()
+    assert w.split_button.isChecked() and w.transport.clip == clip
     wait_for(lambda: not w.transport.playing, qt)
     assert w.transport.position == clip.end and not w.transport.live
     assert w.recording and all(len(store) > n for store, n in zip(w.stores, before))
@@ -299,6 +360,7 @@ def test_clip_list_becomes_playable_while_both_cameras_keep_recording(window):
     assert w.transport.live and w.transport.clip is None and status.text() == "Ready"
     w.delete_button.click()
     assert w.clip_list.rowCount() == 0 and not w.play_clip_button.isEnabled()
+    assert not w.play_both_button.isEnabled()
     assert not errors
 
 
