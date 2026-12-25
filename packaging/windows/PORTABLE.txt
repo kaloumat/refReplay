@@ -18,9 +18,8 @@ an NTFS or exFAT drive. FAT32 limits each recording file to under 4 GiB.
 
 Set Length and check Auto clip on Out to save a clip ending where you press O.
 Press Esc after typing a clip name to return to the replay controls.
-Double-click a ready clip to play it. Choose Play both angles to watch it
-side by side when both cameras recorded overlapping footage.
-Play all runs through the current session's ready clips in creation order.
+Double-click a ready clip in the Clips list to play it. Play all runs
+through the current session's ready clips in creation order.
 Turn on Loop to repeat a clip or the whole Play all sequence.
 
 To move the app, close it and copy the entire TatamiReplay folder.

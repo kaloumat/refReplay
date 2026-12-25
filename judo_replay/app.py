@@ -531,8 +531,6 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         self.clip_actions = row
         self.play_clip_button = self.button("▶ Play clip", self.play_selected_clip, "live")
-        self.play_both_button = self.button("Play both angles", self.play_both_angles)
-        self.play_both_button.setToolTip("Play the selected clip side by side when both cameras recorded it")
         self.play_all_button = self.button("Play all", self.play_all_clips)
         self.play_all_button.setToolTip("Play all ready clips in creation order")
         self.loop_button = QPushButton("↻ Loop")
@@ -545,7 +543,6 @@ class MainWindow(QMainWindow):
         self.preview_button.setToolTip("Pause at the selected clip's In point")
         self.delete_button = self.button("Delete",self.delete_clip)
         row.addWidget(self.play_clip_button)
-        row.addWidget(self.play_both_button)
         row.addWidget(self.play_all_button)
         row.addWidget(self.loop_button)
         row.addStretch()
@@ -971,10 +968,6 @@ class MainWindow(QMainWindow):
         state = clip.status(self.stores, self.recording) if clip else None
         self.clip_list.setEnabled(not busy)
         self.play_clip_button.setEnabled(state == "Ready" and not busy)
-        self.play_both_button.setVisible(len(self.stores) == 2)
-        self.play_both_button.setEnabled(
-            state == "Ready" and self.split_button.isEnabled() and has_footage(self.stores, clip.start, clip.end)
-        )
         self.play_all_button.setEnabled("Ready" in self._clip_states and not busy)
         self.loop_button.setEnabled(self.play_all_button.isEnabled())
         self.loop_button.setVisible(self._fullscreen_page is None or self.transport.clip is not None)
@@ -1404,13 +1397,6 @@ class MainWindow(QMainWindow):
     def play_selected_clip(self):
         clip = self.selected_clip()
         if clip is not None and self.play_clip_button.isEnabled():
-            self._play_clips([clip])
-
-    def play_both_angles(self):
-        clip = self.selected_clip()
-        if clip is not None and self.play_both_button.isEnabled():
-            self.split_button.setChecked(True)
-            self.layout_views()
             self._play_clips([clip])
 
     def play_all_clips(self):

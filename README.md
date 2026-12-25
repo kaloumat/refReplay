@@ -1,4 +1,4 @@
-# Tatami Replay 0.22.0
+# Tatami Replay 0.22.1
 
 A Python desktop workstation for judo referee replay. Record one or two camera
 angles, review while capture continues, create clips, and export standalone videos.
@@ -344,11 +344,6 @@ and status. You can play clips while both cameras continue recording.
 - Double-click a **Ready** clip, press **Enter** on its row, or select it and
   choose **Play clip**. Replay switches to the original camera, restores the
   marks and stops at Out by default. Reverse playback runs from Out to In.
-- Select a **Ready** clip and choose **Play both angles** to watch the same
-  range side by side. The button is available when both cameras recorded
-  overlapping footage during the clip. Each view follows the same clock.
-  Camera outages are marked in the affected view. Press **S** to return to
-  one angle. The saved clip and its original camera stay unchanged.
 - **Play all** plays the clips that are ready when you click, in
   creation order. The list highlights the current clip as playback advances.
 - Turn on **Loop** before or during replay to repeat one clip or the full
